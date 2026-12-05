@@ -59,6 +59,8 @@
 #include <QShortcut>
 #include <QSize>
 #include <QSlider>
+#include <QMouseEvent>
+#include <QStyleOptionSlider>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
@@ -115,6 +117,77 @@ QString listDuration(long long ms) {
         .arg(sec / 3600, 2, 10, QLatin1Char('0'))
         .arg((sec / 60) % 60, 2, 10, QLatin1Char('0'))
         .arg(sec % 60, 2, 10, QLatin1Char('0'));
+}
+
+// Click anywhere on the horizontal track, or drag the existing handle.
+class SeekSlider final : public QSlider {
+public:
+    explicit SeekSlider(QWidget* parent = nullptr) : QSlider(Qt::Horizontal, parent) {}
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton) {
+            QSlider::mousePressEvent(event);
+            return;
+        }
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt,
+                                                     QStyle::SC_SliderHandle, this);
+        const QPoint p = event->position().toPoint();
+        offset_ = handle.contains(p) ? p.x() - handle.left() : handle.width() / 2;
+        dragging_ = true;
+        setSliderDown(true);
+        moveTo(p.x());
+        event->accept();
+    }
+
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!dragging_) {
+            QSlider::mouseMoveEvent(event);
+            return;
+        }
+        if (event->buttons() & Qt::LeftButton)
+            moveTo(event->position().toPoint().x());
+        event->accept();
+    }
+
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (!dragging_ || event->button() != Qt::LeftButton) {
+            QSlider::mouseReleaseEvent(event);
+            return;
+        }
+        moveTo(event->position().toPoint().x());
+        dragging_ = false;
+        setSliderDown(false); // existing sliderReleased handler commits exactly once
+        event->accept();
+    }
+
+private:
+    void moveTo(int x) {
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt,
+                                                     QStyle::SC_SliderGroove, this);
+        const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt,
+                                                     QStyle::SC_SliderHandle, this);
+        const int span = groove.width() - handle.width();
+        if (span <= 0) return;
+        const int pixel = qBound(0, x - offset_ - groove.left(), span);
+        setSliderPosition(QStyle::sliderValueFromPosition(minimum(), maximum(),
+                                                          pixel, span, opt.upsideDown));
+    }
+
+    bool dragging_ = false;
+    int offset_ = 0;
+};
+
+QString seekTimeText(long long cur, long long dur) {
+    const long long remaining = std::max(0LL, dur - cur);
+    return QStringLiteral("%1 / %2   -%3")
+        .arg(QString::fromStdString(pld::formatDuration(cur)),
+             QString::fromStdString(pld::formatDuration(dur)),
+             QString::fromStdString(pld::formatDuration(remaining)));
 }
 
 class ItemDelegate : public QStyledItemDelegate {
@@ -530,7 +603,7 @@ void PlaylistDock::buildUi() {
     titleRow->addWidget(nowMeta_);
     cardCol->addLayout(titleRow);
 
-    seek_ = new QSlider(Qt::Horizontal);
+    seek_ = new SeekSlider();
     seek_->setObjectName("pldSeek");
     seek_->setRange(0, 1000);
     seek_->setValue(0);
@@ -741,6 +814,11 @@ void PlaylistDock::buildUi() {
     connect(model_, &PlaylistModel::moveRequested, this, &PlaylistDock::onRowsMoved);
     connect(filterEdit_, &QLineEdit::textChanged, this, &PlaylistDock::onFilterChanged);
     connect(seek_, &QSlider::sliderReleased, this, &PlaylistDock::onSeekReleased);
+    connect(seek_, &QSlider::sliderMoved, this, [this](int position) {
+        if (playlist_.currentIndex() < 0) return;
+        const long long dur = controller_.currentDurationMs();
+        if (dur > 0) timeLabel_->setText(seekTimeText(dur * position / 1000, dur));
+    });
     connect(sourceCombo_, &QComboBox::currentIndexChanged, this, &PlaylistDock::onSourceChanged);
     connect(playlistCombo_, &QComboBox::currentIndexChanged, this,
             &PlaylistDock::onPlaylistSelected);
@@ -1662,10 +1740,12 @@ void PlaylistDock::onPanic() {
 }
 
 void PlaylistDock::onSeekReleased() {
-    if (!seek_) return;
+    if (!seek_ || playlist_.currentIndex() < 0) return;
     const long long dur = controller_.currentDurationMs();
     if (dur <= 0) return;
-    controller_.seekMs(dur * seek_->value() / 1000);
+    const long long target = dur * seek_->sliderPosition() / 1000;
+    if (controller_.seekMs(target))
+        timeLabel_->setText(seekTimeText(target, dur));
 }
 
 // ---- Playlist library ----------------------------------------------------
@@ -2075,12 +2155,8 @@ void PlaylistDock::onTick() {
         const long long cur = controller_.currentTimeMs();
         if (dur > 0 && cur >= 0) {
             if (!seek_->isSliderDown()) seek_->setValue(static_cast<int>(1000.0 * cur / dur));
-            long long remaining = dur - cur;
-            if (remaining < 0) remaining = 0;
-            const QString text = QStringLiteral("%1 / %2   -%3")
-                                     .arg(QString::fromStdString(pld::formatDuration(cur)),
-                                          QString::fromStdString(pld::formatDuration(dur)),
-                                          QString::fromStdString(pld::formatDuration(remaining)));
+            const long long shown = seek_->isSliderDown() ? dur * seek_->sliderPosition() / 1000 : cur;
+            const QString text = seekTimeText(shown, dur);
             // setText on an unchanged string still invalidates and repaints.
             if (timeLabel_->text() != text) timeLabel_->setText(text);
         } else {
