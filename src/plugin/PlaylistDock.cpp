@@ -264,17 +264,8 @@ public:
                             ? QColor(Qt::white) : pal.color(QPalette::Text);
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
-        if (current && selected) {
-            painter->setPen(pld::style::accent(pal));
-            painter->setBrush(Qt::NoBrush);
-            painter->drawRect(opt.rect.adjusted(1, 1, -2, -2));
-        }
 
         QRect r = opt.rect.adjusted(4, 0, -4, 0);
-        if (current) {
-            QRect bar(opt.rect.left() + 1, opt.rect.top() + 3, 2, opt.rect.height() - 6);
-            painter->fillRect(bar, pld::style::accent(pal));
-        }
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.

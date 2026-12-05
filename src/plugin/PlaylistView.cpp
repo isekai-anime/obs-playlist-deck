@@ -240,14 +240,6 @@ void PlaylistView::paintEvent(QPaintEvent* e) {
         }
     }
 
-    if (dropActive_) {
-        // Dashed accent frame: the affordance that says "yes, drop it here".
-        QPen pen(pld::style::accent(palette()));
-        pen.setStyle(Qt::DashLine);
-        pen.setWidth(2);
-        p.setPen(pen);
-        p.drawRoundedRect(r.adjusted(2, 2, -2, -2), pld::style::kRadius, pld::style::kRadius);
-    }
 
     if (!empty || placeholderTitle_.isEmpty()) return;
 

@@ -75,7 +75,7 @@ QString sheet(const QPalette& pal) {
 }
 #pldList::item { padding: 3px 4px; border-radius: 3px; }
 #pldList::item:hover { background: %3; }
-#pldList:focus { border: 1px solid %1; }
+#pldList:focus { border: 1px solid %6; outline: none; }
 )")
         .arg(accentHex, surface, hover, pressed)
         .arg(kRadius)
