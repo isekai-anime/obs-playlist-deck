@@ -247,6 +247,15 @@ void MediaSourceController::restart() {
     if (source_) obs_source_media_restart(source_);
 }
 
+float MediaSourceController::volume() const {
+    return source_ ? obs_source_get_volume(source_) : 0.0f;
+}
+
+void MediaSourceController::setVolume(float gain) {
+    if (source_ && gain >= 0.0f && gain <= 1.0f)
+        obs_source_set_volume(source_, gain);
+}
+
 bool MediaSourceController::isMuted() const {
     return source_ && obs_source_muted(source_);
 }

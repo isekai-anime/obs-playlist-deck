@@ -51,9 +51,27 @@ QString sheet(const QPalette& pal) {
     height: 10px;
     margin: -4px 0;
     border-radius: 5px;
-    background: %1;
+    background: #ededed;
 }
 #pldSeek:focus { outline: none; }
+#pldVolume::groove:horizontal {
+    height: 2px;
+    border-radius: 1px;
+    background: rgba(0,0,0,0.45);
+}
+#pldVolume::sub-page:horizontal {
+    height: 2px;
+    border-radius: 1px;
+    background: %1;
+}
+#pldVolume::handle:horizontal {
+    width: 8px;
+    height: 8px;
+    margin: -3px 0;
+    border-radius: 4px;
+    background: #ededed;
+}
+#pldVolume:focus { outline: none; }
 
 #pldRoot QLineEdit {
     border: 1px solid %6;

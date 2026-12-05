@@ -59,6 +59,8 @@ public:
     // Audio. The mute lives on the OBS source, shared with the audio mixer:
     // the deck reads and writes it, and follows it when it is changed from
     // elsewhere, rather than keeping a second opinion of its own.
+    float volume() const;
+    void setVolume(float gain);
     bool isMuted() const;
     void setMuted(bool muted);
     void toggleMute();
