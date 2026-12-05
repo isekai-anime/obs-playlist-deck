@@ -257,9 +257,9 @@ public:
         const int number = index.row() + 1;
 
         painter->save();
-        // A restrained darker surface marks selected/current rows without outlines.
+        // A darker surface marks selection only, independently of playback.
         const bool selected = opt.state.testFlag(QStyle::State_Selected);
-        if (selected || current)
+        if (selected)
             painter->fillRect(opt.rect, QColor(0, 0, 0, 45));
         QColor ink = pld::style::textSecondary(pal);
         if (selected) ink = pal.color(QPalette::Base).lightness() < 128
