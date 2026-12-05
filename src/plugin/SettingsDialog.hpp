@@ -43,6 +43,7 @@ public:
     DeckSettings result() const;
 
 signals:
+    void playlistFontPreview(const QString& family, int size);
     void restoreBackupRequested();
     void checkUpdatesRequested();
 

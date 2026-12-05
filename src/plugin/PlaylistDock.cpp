@@ -119,11 +119,15 @@ QString listDuration(long long ms) {
 
 class ItemDelegate : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    ItemDelegate(const QFont& font, QObject* parent) : QStyledItemDelegate(parent), font_(font) {}
+    void setPlaylistFont(const QFont& font) { font_ = font; }
+private:
+    QFont font_;
+public:
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
-        const QFont rowFont = option.widget ? option.widget->font() : option.font;
+        const QFont rowFont = font_;
         s.setHeight(std::max(std::max(s.height(), pld::style::kRowPx), QFontMetrics(rowFont).height() + 6));
         // The row is drawn to fit whatever width the list has - the title is
         // elided, the duration kept - so it never asks for more. Reporting the
@@ -157,7 +161,7 @@ public:
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
-        QFont digits = opt.widget ? opt.widget->font() : opt.font;
+        QFont digits = font_;
         digits.setWeight(QFont::Normal);
         digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
@@ -586,7 +590,7 @@ void PlaylistDock::buildUi() {
     QFont listFont(settings_.playlistFont, settings_.playlistFontSize);
     listFont.setWeight(QFont::Normal);
     list_->setFont(listFont);
-    list_->setItemDelegate(new ItemDelegate(list_));
+    list_->setItemDelegate(new ItemDelegate(listFont, list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setTextElideMode(Qt::ElideRight);
@@ -2369,6 +2373,17 @@ void PlaylistDock::applyLocaleAndRebuild() {
 
 void PlaylistDock::onOpenSettings() {
     SettingsDialog dlg(settings_, this);
+    const auto applyFont = [this](const QString& family, int size) {
+        if (!list_) return;
+        QFont f(family, size);
+        f.setWeight(QFont::Normal);
+        f.setLetterSpacing(QFont::PercentageSpacing, 100);
+        static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
+        list_->setFont(f);
+        list_->doItemsLayout();
+        list_->viewport()->update();
+    };
+    connect(&dlg, &SettingsDialog::playlistFontPreview, this, applyFont);
 
     connect(&dlg, &SettingsDialog::restoreBackupRequested, this, [this, &dlg]() {
         const QStringList list = store_.backups();
@@ -2409,21 +2424,16 @@ void PlaylistDock::onOpenSettings() {
         if (updateChecker_->check(true)) setStatus(T("Status.UpdateChecking"), StatusKind::Info);
     });
 
-    if (dlg.exec() != QDialog::Accepted) return;
+    if (dlg.exec() != QDialog::Accepted) {
+        applyFont(settings_.playlistFont, settings_.playlistFontSize);
+        return;
+    }
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
-    const bool fontChanged = edited.playlistFont != settings_.playlistFont ||
-                             edited.playlistFontSize != settings_.playlistFontSize;
     settings_ = edited;
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
-    else if (fontChanged && list_) {
-        QFont f(settings_.playlistFont, settings_.playlistFontSize);
-        f.setWeight(QFont::Normal);
-        list_->setFont(f);
-        list_->doItemsLayout();
-        list_->viewport()->update();
-    }
+    else applyFont(settings_.playlistFont, settings_.playlistFontSize);
     setStatus(T("Settings.Saved"), StatusKind::Success);
 }
 

@@ -123,6 +123,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
         f.setWeight(QFont::Normal);
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
         preview->setFont(f);
+        emit playlistFontPreview(playlistFont_->currentFont().family(), playlistFontSize_->value());
     };
     connect(playlistFont_, &QFontComboBox::currentFontChanged, preview, refreshPreview);
     connect(playlistFontSize_, &QSpinBox::valueChanged, preview, refreshPreview);
