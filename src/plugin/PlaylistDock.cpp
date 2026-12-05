@@ -593,6 +593,13 @@ void PlaylistDock::buildUi() {
     totalsLabel_ = totals;
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
+    auto* selectedTotals = new ElidedLabel();
+    selectedTotals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    selectedTotals->setAutoToolTip(true);
+    selectedTotalsLabel_ = selectedTotals;
+    col->addWidget(selectedTotalsLabel_);
+    connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
+            selectedTotals, [this]() { updateSelectedTotals(); });
 
     // ---- End-of-clip mode and playlist files, one row ---------------------
     auto* endRow = new QHBoxLayout();
@@ -819,6 +826,7 @@ void PlaylistDock::applyFilter() {
 void PlaylistDock::onFilterChanged(const QString&) { applyFilter(); }
 
 void PlaylistDock::updateTotals() {
+    updateSelectedTotals();
     if (!totalsLabel_) return;
     if (playlist_.empty()) {
         totalsLabel_->clear();
@@ -830,6 +838,30 @@ void PlaylistDock::updateTotals() {
     QPalette pal = totalsLabel_->palette();
     pal.setColor(QPalette::WindowText, pld::style::textSecondary(palette()));
     totalsLabel_->setPalette(pal);
+}
+
+void PlaylistDock::updateSelectedTotals() {
+    if (!selectedTotalsLabel_) return;
+    int count = 0;
+    long long duration = 0;
+    bool unknown = false;
+    for (int row : selectedRows()) {
+        if (row < 0 || row >= playlist_.size()) continue;
+        const auto ms = playlist_.items()[row].durationMs;
+        ++count;
+        if (ms < 0) unknown = true;
+        else duration += ms;
+    }
+    if (count == 0) {
+        selectedTotalsLabel_->clear();
+        return;
+    }
+    QString total = QString::fromStdString(formatDuration(duration));
+    if (unknown) total = QStringLiteral("~") + total;
+    selectedTotalsLabel_->setText(T("Totals.Selected").arg(count).arg(total));
+    QPalette pal = selectedTotalsLabel_->palette();
+    pal.setColor(QPalette::WindowText, pld::style::accent(palette()));
+    selectedTotalsLabel_->setPalette(pal);
 }
 
 void PlaylistDock::updateTransportIcons() {

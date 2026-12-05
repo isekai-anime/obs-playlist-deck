@@ -199,6 +199,7 @@ private:
     void applyFilter();
     void updateNowPlaying();
     void updateTotals();
+    void updateSelectedTotals();
     void updateTransportIcons();
     void updateMuteButton();
     void updatePlaylistCombo();
@@ -324,6 +325,7 @@ private:
     QSlider* seek_ = nullptr;
     QLabel* timeLabel_ = nullptr;
     QLabel* totalsLabel_ = nullptr;
+    QLabel* selectedTotalsLabel_ = nullptr;
     QLabel* loadedLabel_ = nullptr;
     QLabel* status_ = nullptr;
     QLabel* versionLabel_ = nullptr;
