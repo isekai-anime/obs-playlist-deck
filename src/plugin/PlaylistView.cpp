@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// Modified 2026-12-05: explicit insertion feedback for internal reorder.
 #include "PlaylistView.hpp"
 #include "DeckStyle.hpp"
 
+#include <QAbstractItemModel>
+#include <QColor>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
@@ -23,7 +26,9 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setDragDropOverwriteMode(false);
     setDefaultDropAction(Qt::MoveAction);
     setAcceptDrops(true);
-    setDropIndicatorShown(true);
+    setDropIndicatorShown(false); // custom line shares the actual drop destination
+    setAutoScroll(true);
+    setAutoScrollMargin(24);
     setEditTriggers(QAbstractItemView::NoEditTriggers); // renaming is explicit
     setContextMenuPolicy(Qt::CustomContextMenu);
     setUniformItemSizes(false);
@@ -36,7 +41,45 @@ void PlaylistView::setPlaceholder(const QString& title, const QString& hint) {
     viewport()->update();
 }
 
+// A row boundary in the pre-move model. The same calculation drives the
+// marker and the actual drop, including after native edge autoscrolling.
+int PlaylistView::internalDropRow(const QPoint& pos, int* lineY) const {
+    if (!model() || !viewport()->rect().contains(pos)) return -1;
+    const int count = model()->rowCount();
+    if (count == 0) return -1;
+    QModelIndex hit = indexAt(pos);
+    if (!hit.isValid()) hit = indexAt(QPoint(viewport()->width() / 2, pos.y()));
+    if (!hit.isValid()) hit = indexAt(QPoint(1, pos.y()));
+    if (hit.isValid()) {
+        const QRect rect = visualRect(hit);
+        const bool before = pos.y() < rect.top() + rect.height() / 2;
+        if (lineY) *lineY = before ? rect.top() : rect.bottom() + 1;
+        return hit.row() + (before ? 0 : 1);
+    }
+    // Empty area below the list: append, as in the original model.
+    // Only search for the visible end when painting the marker.
+    if (lineY) {
+        *lineY = viewport()->height() - 1;
+        for (int i = count - 1; i >= 0; --i) {
+            if (isRowHidden(i)) continue;
+            const QRect rect = visualRect(model()->index(i, 0));
+            if (rect.isValid()) *lineY = rect.bottom() + 1;
+            break;
+        }
+    }
+    return count;
+}
+
+void PlaylistView::startDrag(Qt::DropActions supportedActions) {
+    QListView::startDrag(supportedActions);
+    // Also clear on Escape or an ignored drop outside this view.
+    internalDropActive_ = false;
+    stopAutoScroll();
+    viewport()->update();
+}
+
 void PlaylistView::dragEnterEvent(QDragEnterEvent* e) {
+    internalDropActive_ = false;
     if (e->mimeData()->hasUrls()) {
         dropActive_ = true;
         viewport()->update();
@@ -47,23 +90,39 @@ void PlaylistView::dragEnterEvent(QDragEnterEvent* e) {
 }
 
 void PlaylistView::dragMoveEvent(QDragMoveEvent* e) {
-    if (e->mimeData()->hasUrls())
+    if (e->mimeData()->hasUrls()) {
         e->acceptProposedAction();
-    else
-        QListView::dragMoveEvent(e);
+        return;
+    }
+    QListView::dragMoveEvent(e); // keep native edge autoscroll
+    internalDropActive_ = false;
+    if (e->source() == this && (e->possibleActions() & Qt::MoveAction)) {
+        internalDropPos_ = e->position().toPoint();
+        const int row = internalDropRow(internalDropPos_);
+        if (row >= 0 && model()->canDropMimeData(e->mimeData(), Qt::MoveAction,
+                                               row, 0, QModelIndex())) {
+            internalDropActive_ = true;
+            e->setDropAction(Qt::MoveAction);
+            e->accept();
+        } else {
+            e->ignore();
+        }
+    }
+    viewport()->update();
 }
 
 void PlaylistView::dragLeaveEvent(QDragLeaveEvent* e) {
+    internalDropActive_ = false;
     dropActive_ = false;
     viewport()->update();
     QListView::dragLeaveEvent(e);
 }
 
 void PlaylistView::dropEvent(QDropEvent* e) {
+    internalDropActive_ = false;
     dropActive_ = false;
     viewport()->update();
-    // Files from the file manager are the view's business; a reorder is the
-    // model's, and the base class routes it there.
+    // Files from the file manager retain their original behavior.
     if (e->mimeData()->hasUrls()) {
         QStringList paths;
         for (const QUrl& u : e->mimeData()->urls()) {
@@ -73,6 +132,19 @@ void PlaylistView::dropEvent(QDropEvent* e) {
             e->acceptProposedAction();
             emit filesDropped(paths);
         }
+        return;
+    }
+    if (e->source() == this && (e->possibleActions() & Qt::MoveAction)) {
+        const int row = internalDropRow(e->position().toPoint());
+        stopAutoScroll();
+        setState(NoState);
+        // The existing model emits moveRequested and deliberately returns
+        // false. Ignore the Qt move so its source rows are never deleted a
+        // second time after the dock has reordered the playlist.
+        e->ignore();
+        if (row >= 0 && model()->canDropMimeData(e->mimeData(), Qt::MoveAction,
+                                               row, 0, QModelIndex()))
+            model()->dropMimeData(e->mimeData(), Qt::MoveAction, row, 0, QModelIndex());
         return;
     }
     QListView::dropEvent(e);
@@ -108,10 +180,33 @@ void PlaylistView::keyPressEvent(QKeyEvent* e) {
 void PlaylistView::paintEvent(QPaintEvent* e) {
     QListView::paintEvent(e);
     const bool empty = (model() == nullptr || model()->rowCount() == 0);
-    if (!empty && !dropActive_) return;
+    if (!empty && !dropActive_ && !internalDropActive_) return;
 
     QPainter p(viewport());
     const QRect r = viewport()->rect();
+
+    if (internalDropActive_ && r.width() >= 16 && r.height() >= 8) {
+        int y = 0;
+        if (internalDropRow(internalDropPos_, &y) >= 0) {
+            y = qBound(3, y, r.height() - 4);
+            const QPoint left(5, y), right(r.width() - 6, y);
+            QPen outline(QColor(20, 20, 20));
+            outline.setWidth(5);
+            outline.setCapStyle(Qt::RoundCap);
+            p.setPen(outline);
+            p.drawLine(left, right);
+            const QColor accent(85, 170, 255);
+            QPen line(accent);
+            line.setWidth(3);
+            line.setCapStyle(Qt::RoundCap);
+            p.setPen(line);
+            p.drawLine(left, right);
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawEllipse(left, 3, 3);
+            p.drawEllipse(right, 3, 3);
+        }
+    }
 
     if (dropActive_) {
         // Dashed accent frame: the affordance that says "yes, drop it here".

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+// Modified 2026-12-05: explicit insertion feedback for internal reorder.
 #include <QListView>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 
@@ -27,6 +29,7 @@ signals:
     void renameRequested();
 
 protected:
+    void startDrag(Qt::DropActions supportedActions) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
@@ -35,6 +38,9 @@ protected:
     void paintEvent(QPaintEvent* e) override;
 
 private:
+    int internalDropRow(const QPoint& pos, int* lineY = nullptr) const;
+    bool internalDropActive_ = false;
+    QPoint internalDropPos_;
     QString placeholderTitle_;
     QString placeholderHint_;
     bool dropActive_ = false;

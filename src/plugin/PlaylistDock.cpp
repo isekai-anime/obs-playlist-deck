@@ -1383,6 +1383,16 @@ void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     }
     engine_.playlistChanged();
     rebuildList();
+    // Modified 2026-12-05: preserve the dragged items, not their old row numbers.
+    if (auto* selection = list_->selectionModel()) {
+        const QModelIndex first = model_->index(insertAt);
+        const QModelIndex last = model_->index(insertAt + static_cast<int>(moved.size()) - 1);
+        if (first.isValid() && last.isValid()) {
+            selection->select(QItemSelection(first, last),
+                              QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            selection->setCurrentIndex(first, QItemSelectionModel::NoUpdate);
+        }
+    }
     updateNowPlaying();
     emitPlaylistChanged("moved");
 }
