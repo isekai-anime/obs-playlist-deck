@@ -816,6 +816,54 @@
       "ru-RU": "Выбрано: %1 · %2",
       "zh-CN": "已选 %1 项 · %2"
     },
+    "Settings.TabPlaylist": {
+      "en-US": "Playlist",
+      "ja-JP": "プレイリスト",
+      "de-DE": "Wiedergabeliste",
+      "es-ES": "Lista",
+      "fr-FR": "Liste",
+      "it-IT": "Playlist",
+      "ko-KR": "재생 목록",
+      "pt-BR": "Lista",
+      "ru-RU": "Плейлист",
+      "zh-CN": "播放列表"
+    },
+    "Settings.TabPlayback": {
+      "en-US": "Playback",
+      "ja-JP": "再生",
+      "de-DE": "Wiedergabe",
+      "es-ES": "Reproducción",
+      "fr-FR": "Lecture",
+      "it-IT": "Riproduzione",
+      "ko-KR": "재생",
+      "pt-BR": "Reprodução",
+      "ru-RU": "Воспроизведение",
+      "zh-CN": "播放"
+    },
+    "Settings.TabScenes": {
+      "en-US": "Scenes",
+      "ja-JP": "シーン",
+      "de-DE": "Szenen",
+      "es-ES": "Escenas",
+      "fr-FR": "Scènes",
+      "it-IT": "Scene",
+      "ko-KR": "장면",
+      "pt-BR": "Cenas",
+      "ru-RU": "Сцены",
+      "zh-CN": "场景"
+    },
+    "Settings.TabOther": {
+      "en-US": "Other",
+      "ja-JP": "その他",
+      "de-DE": "Sonstiges",
+      "es-ES": "Otros",
+      "fr-FR": "Autres",
+      "it-IT": "Altro",
+      "ko-KR": "기타",
+      "pt-BR": "Outros",
+      "ru-RU": "Прочее",
+      "zh-CN": "其他"
+    },
     "Settings.PlaylistAppearance": {
       "en-US": "Playlist appearance",
       "ja-JP": "プレイリストの表示",

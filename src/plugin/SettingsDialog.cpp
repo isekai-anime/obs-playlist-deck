@@ -2,6 +2,7 @@
 #include "SettingsDialog.hpp"
 #include "DeckStyle.hpp"
 #include "DeckWidgets.hpp"
+#include "Version.hpp"
 
 #include <obs-module.h>
 
@@ -16,6 +17,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTabWidget>
 #include <QSizePolicy>
 #include <QVBoxLayout>
 
@@ -95,10 +97,22 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
         return g;
     };
 
-    auto* body = new QWidget();
-    auto* bodyCol = new QVBoxLayout(body);
-    bodyCol->setContentsMargins(12, 12, 12, 12);
-    bodyCol->setSpacing(12);
+    auto* tabs = new QTabWidget();
+    tabs->setUsesScrollButtons(true);
+    auto page = [&](const QString& title) {
+        auto* body = new QWidget();
+        auto* col = new QVBoxLayout(body);
+        col->setContentsMargins(12, 12, 12, 12);
+        col->setSpacing(12);
+        auto* scroll = new QScrollArea();
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setWidget(body);
+        tabs->addTab(scroll, title);
+        return col;
+    };
+    auto* bodyCol = page(T("Settings.TabPlaylist"));
 
     QVBoxLayout* inner = nullptr;
 
@@ -130,18 +144,22 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     inner->addWidget(preview);
     auto* resetFont = new QPushButton(T("Settings.PlaylistFontReset"));
     connect(resetFont, &QPushButton::clicked, this, [this]() {
-        playlistFont_->setCurrentFont(QFont(QStringLiteral("Segoe UI"), 10));
+        playlistFont_->setCurrentFont(QFont(QStringLiteral("Segoe UI Symbol"), 10));
         playlistFontSize_->setValue(10);
     });
     inner->addWidget(resetFont);
     refreshPreview();
 
+    bodyCol->addStretch(1);
+    bodyCol = page(T("Settings.TabPlayback"));
     // ---- Playback ---------------------------------------------------------
     bodyCol->addWidget(group(T("Settings.SectionPlayback"), &inner));
     inner->addWidget(option(T("Settings.Probe"), QString(), current.enableProbe, &probe_));
     inner->addWidget(option(T("Settings.UnmuteOnStart"), T("Settings.UnmuteOnStartTip"),
                             current.unmuteOnStart, &unmuteOnStart_));
 
+    bodyCol->addStretch(1);
+    bodyCol = page(T("Settings.TabScenes"));
     // ---- Scenes -----------------------------------------------------------
     bodyCol->addWidget(group(T("Settings.SectionScenes"), &inner));
     inner->addWidget(captionLabel(T("Settings.PanicScene")));
@@ -180,6 +198,8 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     connect(autoSwitch_, &QCheckBox::toggled, switchOptions, &QWidget::setEnabled);
     inner->addWidget(switchOptions);
 
+    bodyCol->addStretch(1);
+    bodyCol = page(T("Settings.TabOther"));
     // ---- Files ------------------------------------------------------------
     bodyCol->addWidget(group(T("Settings.SectionFiles"), &inner));
     inner->addWidget(option(T("Settings.RelativePaths"), T("Settings.RelativePathsTip"),
@@ -215,16 +235,11 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     auto* updateBtn = new QPushButton(T("Btn.CheckUpdates"));
     inner->addWidget(restoreBtn);
     inner->addWidget(updateBtn);
+    inner->addWidget(captionLabel(QStringLiteral("Playlist Deck ") + QString::fromUtf8(PLD_VERSION)));
     connect(restoreBtn, &QPushButton::clicked, this, &SettingsDialog::restoreBackupRequested);
     connect(updateBtn, &QPushButton::clicked, this, &SettingsDialog::checkUpdatesRequested);
 
     bodyCol->addStretch(1);
-
-    auto* scroll = new QScrollArea();
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setWidget(body);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -233,7 +248,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 8);
     outer->setSpacing(6);
-    outer->addWidget(scroll, 1);
+    outer->addWidget(tabs, 1);
     auto* buttonRow = new QHBoxLayout();
     buttonRow->setContentsMargins(12, 0, 12, 0);
     buttonRow->addWidget(buttons);

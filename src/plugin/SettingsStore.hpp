@@ -32,7 +32,7 @@ struct DeckSettings {
     QString autoSwitchScene;
     pld::SwitchEffect autoSwitchEffect = pld::SwitchEffect::Cut;
     QString language = "auto"; // "auto" (follow OBS) | "en-US" | "it-IT" | ...
-    QString playlistFont = QStringLiteral("Segoe UI");
+    QString playlistFont = QStringLiteral("Segoe UI Symbol");
     int playlistFontSize = 10;
     QString lastDir;           // last folder used in a file dialog
 };
