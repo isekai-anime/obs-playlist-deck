@@ -154,33 +154,37 @@ public:
             painter->fillRect(bar, pld::style::accent(pal));
         }
 
-        // Use equal-width digits within fixed columns. Keep the title font intact.
-        QFont digits = opt.font;
-        digits.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
-        digits.setBold(false);
+        // All three columns use the confirmed playlist typeface.
+        // Reserve column widths, not artificial spacing between glyphs.
+        QFont digits(QStringLiteral("Segoe UI"), 10);
+        digits.setWeight(QFont::Normal);
+        digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
         const QFontMetrics fm(digits);
+        int digitWidth = 0;
+        for (QChar ch : QStringLiteral("0123456789"))
+            digitWidth = std::max(digitWidth, fm.horizontalAdvance(ch));
         const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
         const QString num = QStringLiteral("%1").arg(number, places, 10, QLatin1Char('0'));
-        const int numW = fm.horizontalAdvance(QString(places, QLatin1Char('0'))) + 6;
+        const int numW = places * digitWidth + 3;
         QRect numRect(r.left() + 4, r.top(), numW, r.height());
         painter->setPen(pld::style::textSecondary(pal));
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
-        const int durW = fm.horizontalAdvance(QStringLiteral("00:00:00")) + 8;
+        const int durW = 6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')) + 8;
         QRect durRect(r.right() - durW + 1, r.top(), durW, r.height());
         painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
 
         // Title: preserve the beginning, never hide the middle.
-        const int titleLeft = numRect.right() + 4;
+        const int titleLeft = numRect.right() + 9;
         QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 4), r.height());
         QColor ink = pal.color(QPalette::Text);
         if (opt.state & QStyle::State_Selected) ink = pal.color(QPalette::HighlightedText);
         if (missing) ink = pld::style::warning(pal);
         else if (current) ink = pld::style::accent(pal);
         painter->setPen(ink);
-        QFont f = opt.font;
+        QFont f = digits;
         f.setBold(current);
         painter->setFont(f);
         painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
