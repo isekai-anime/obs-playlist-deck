@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Modified 2026-12-05: explicit insertion feedback for internal reorder.
+// Modified 2026-12-05: explicit insertion feedback; R2 uses vertical geometry and a transparent drag image.
 #include "PlaylistView.hpp"
 #include "DeckStyle.hpp"
 
 #include <QAbstractItemModel>
 #include <QColor>
+#include <QDrag>
+#include <QPixmap>
+#include <QCursor>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
@@ -47,31 +50,46 @@ int PlaylistView::internalDropRow(const QPoint& pos, int* lineY) const {
     if (!model() || !viewport()->rect().contains(pos)) return -1;
     const int count = model()->rowCount();
     if (count == 0) return -1;
-    QModelIndex hit = indexAt(pos);
-    if (!hit.isValid()) hit = indexAt(QPoint(viewport()->width() / 2, pos.y()));
-    if (!hit.isValid()) hit = indexAt(QPoint(1, pos.y()));
-    if (hit.isValid()) {
-        const QRect rect = visualRect(hit);
-        const bool before = pos.y() < rect.top() + rect.height() / 2;
-        if (lineY) *lineY = before ? rect.top() : rect.bottom() + 1;
-        return hit.row() + (before ? 0 : 1);
-    }
-    // Empty area below the list: append, as in the original model.
-    // Only search for the visible end when painting the marker.
-    if (lineY) {
-        *lineY = viewport()->height() - 1;
-        for (int i = count - 1; i >= 0; --i) {
-            if (isRowHidden(i)) continue;
-            const QRect rect = visualRect(model()->index(i, 0));
-            if (rect.isValid()) *lineY = rect.bottom() + 1;
-            break;
+    // Use vertical row geometry, not indexAt's item hit region: a cursor
+    // over the blank width of a short title or between rows must not append.
+    int last = -1;
+    int lastBottom = -1;
+    for (int i = 0; i < count; ++i) {
+        if (isRowHidden(i)) continue;
+        const QRect rect = visualRect(model()->index(i, 0));
+        if (!rect.isValid()) continue;
+        if (pos.y() < rect.top() + rect.height() / 2) {
+            if (lineY) *lineY = rect.top();
+            return i;
         }
+        last = i;
+        lastBottom = rect.bottom() + 1;
     }
-    return count;
+    if (last < 0) return -1;
+    if (lineY) *lineY = lastBottom;
+    return last + 1;
 }
 
 void PlaylistView::startDrag(Qt::DropActions supportedActions) {
-    QListView::startDrag(supportedActions);
+    if (!model() || !(supportedActions & Qt::MoveAction)) return;
+    QModelIndexList indexes;
+    for (const QModelIndex& idx : selectedIndexes()) {
+        if (idx.isValid() && !isRowHidden(idx.row()) &&
+            (model()->flags(idx) & Qt::ItemIsDragEnabled))
+            indexes.append(idx);
+    }
+    if (indexes.isEmpty()) return;
+    QMimeData* mime = model()->mimeData(indexes);
+    if (!mime) return;
+    QDrag drag(this);
+    drag.setMimeData(mime);
+    // A valid transparent pixmap suppresses Qt's default row-name image.
+    QPixmap transparent(1, 1);
+    transparent.fill(Qt::transparent);
+    drag.setPixmap(transparent);
+    drag.setHotSpot(QPoint(0, 0));
+    drag.exec(Qt::MoveAction, Qt::MoveAction);
+    setState(NoState);
     // Also clear on Escape or an ignored drop outside this view.
     internalDropActive_ = false;
     stopAutoScroll();
@@ -135,7 +153,8 @@ void PlaylistView::dropEvent(QDropEvent* e) {
         return;
     }
     if (e->source() == this && (e->possibleActions() & Qt::MoveAction)) {
-        const int row = internalDropRow(e->position().toPoint());
+        const QPoint pos = e->position().toPoint();
+        const int row = internalDropRow(pos);
         stopAutoScroll();
         setState(NoState);
         // The existing model emits moveRequested and deliberately returns
