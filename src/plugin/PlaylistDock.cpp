@@ -61,6 +61,8 @@
 #include <QSlider>
 #include <QMouseEvent>
 #include <QStyleOptionSlider>
+#include <QSignalBlocker>
+#include <QElapsedTimer>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
@@ -124,7 +126,34 @@ class SeekSlider final : public QSlider {
 public:
     explicit SeekSlider(QWidget* parent = nullptr) : QSlider(Qt::Horizontal, parent) {}
 
+    void clearPending() { pending_.invalidate(); }
+    void expectPosition(long long target) {
+        target_ = target;
+        pending_.start();
+    }
+    long long displayPosition(long long actual) {
+        if (!pending_.isValid()) return actual;
+        if (pending_.elapsed() >= 1000 ||
+            (actual >= target_ - 250 && actual <= target_ + 1000)) {
+            clearPending();
+            return actual;
+        }
+        return target_;
+    }
+
 protected:
+    bool event(QEvent* event) override {
+        if (dragging_ && (event->type() == QEvent::UngrabMouse ||
+                          event->type() == QEvent::WindowDeactivate ||
+                          event->type() == QEvent::Hide ||
+                          (event->type() == QEvent::EnabledChange && !isEnabled()))) {
+            dragging_ = false;
+            const QSignalBlocker block(this);
+            setSliderDown(false);
+        }
+        return QSlider::event(event);
+    }
+
     void mousePressEvent(QMouseEvent* event) override {
         if (event->button() != Qt::LeftButton) {
             QSlider::mousePressEvent(event);
@@ -136,6 +165,7 @@ protected:
                                                      QStyle::SC_SliderHandle, this);
         const QPoint p = event->position().toPoint();
         offset_ = handle.contains(p) ? p.x() - handle.left() : handle.width() / 2;
+        clearPending();
         dragging_ = true;
         setSliderDown(true);
         moveTo(p.x());
@@ -147,8 +177,13 @@ protected:
             QSlider::mouseMoveEvent(event);
             return;
         }
-        if (event->buttons() & Qt::LeftButton)
+        if (event->buttons() & Qt::LeftButton) {
             moveTo(event->position().toPoint().x());
+        } else {
+            dragging_ = false;
+            const QSignalBlocker block(this);
+            setSliderDown(false);
+        }
         event->accept();
     }
 
@@ -180,6 +215,8 @@ private:
 
     bool dragging_ = false;
     int offset_ = 0;
+    QElapsedTimer pending_;
+    long long target_ = 0;
 };
 
 QString seekTimeText(long long cur, long long dur) {
@@ -1044,6 +1081,7 @@ void PlaylistDock::playIndex(int row) {
 // remote event and the redraw all follow from that, rather than being repeated
 // at every call site the way they were when the dock did the deciding itself.
 void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
+    if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     const int row = result.index;
     const QString title = (row >= 0 && row < playlist_.size()) ? itemText(row) : QString();
 
@@ -1691,6 +1729,7 @@ void PlaylistDock::onTogglePlayPause() {
 }
 
 void PlaylistDock::onStop() {
+    if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     controller_.stop();
     updateTransportIcons();
 }
@@ -1744,8 +1783,10 @@ void PlaylistDock::onSeekReleased() {
     const long long dur = controller_.currentDurationMs();
     if (dur <= 0) return;
     const long long target = dur * seek_->sliderPosition() / 1000;
-    if (controller_.seekMs(target))
+    if (controller_.seekMs(target)) {
+        static_cast<SeekSlider*>(seek_)->expectPosition(target);
         timeLabel_->setText(seekTimeText(target, dur));
+    }
 }
 
 // ---- Playlist library ----------------------------------------------------
@@ -2018,6 +2059,7 @@ void PlaylistDock::wsSetMode(int mode) {
     snapshotStatus();
 }
 void PlaylistDock::wsSeek(int ms) {
+    if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     if (controller_.seekMs(ms)) onTick();
 }
 void PlaylistDock::wsClear() { onClear(); }
@@ -2148,14 +2190,16 @@ void PlaylistDock::onTick() {
     // previous session and the counter would show that stale clip even though
     // no playlist item is loaded.
     if (playlist_.currentIndex() < 0) {
+        static_cast<SeekSlider*>(seek_)->clearPending();
         if (!seek_->isSliderDown()) seek_->setValue(0);
         timeLabel_->clear();
     } else {
         const long long dur = controller_.currentDurationMs();
         const long long cur = controller_.currentTimeMs();
         if (dur > 0 && cur >= 0) {
-            if (!seek_->isSliderDown()) seek_->setValue(static_cast<int>(1000.0 * cur / dur));
-            const long long shown = seek_->isSliderDown() ? dur * seek_->sliderPosition() / 1000 : cur;
+            const long long shown = seek_->isSliderDown() ? dur * seek_->sliderPosition() / 1000
+                : static_cast<SeekSlider*>(seek_)->displayPosition(cur);
+            if (!seek_->isSliderDown()) seek_->setValue(static_cast<int>(1000.0 * shown / dur));
             const QString text = seekTimeText(shown, dur);
             // setText on an unchanged string still invalidates and repaints.
             if (timeLabel_->text() != text) timeLabel_->setText(text);
@@ -2184,6 +2228,7 @@ void PlaylistDock::onTick() {
 }
 
 void PlaylistDock::onSourceChanged(int) {
+    if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     // The name lives in the item data, not the text: index 0 is the "no source
     // configured" placeholder, whose data is deliberately empty.
     const QString name = sourceCombo_->currentData().toString();
