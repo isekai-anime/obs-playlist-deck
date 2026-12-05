@@ -658,10 +658,25 @@ void PlaylistDock::buildUi() {
     muteBtn_->setCheckable(true);
     auto* panicBtn = mk(":/icons/panic.svg", T("Btn.Panic"), T("Tip.Panic"));
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
-    for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_, panicBtn}) {
+    for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_}) {
         b->setFixedSize(24, kButtonPx);
         trRow->addWidget(b);
     }
+    volume_ = new QSlider(Qt::Horizontal);
+    volume_->setObjectName("pldVolume");
+    volume_->setRange(0, 100);
+    volume_->setFixedWidth(80);
+    volume_->setFixedHeight(kButtonPx);
+    volume_->setAccessibleName(T("Btn.Mute") + QStringLiteral(" / Volume"));
+    volume_->setEnabled(false);
+    trRow->addWidget(volume_);
+    trRow->addSpacing(6);
+    panicBtn->setFixedSize(24, kButtonPx);
+    trRow->addWidget(panicBtn);
+    connect(volume_, &QSlider::valueChanged, this, [this](int value) {
+        if (controller_.isBound()) controller_.setVolume(value / 100.0f);
+        volume_->setToolTip(QString::number(value) + QStringLiteral("%"));
+    });
     trRow->addWidget(upNext_, 1);
     trRow->addStretch(1);
     trRow->addWidget(timeLabel_);
@@ -741,6 +756,12 @@ void PlaylistDock::buildUi() {
     endCombo_->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
     endCombo_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     endCombo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    int endTextWidth = 0;
+    for (int i = 0; i < endCombo_->count(); ++i)
+        endTextWidth = std::max(endTextWidth, endCombo_->fontMetrics().horizontalAdvance(endCombo_->itemText(i)));
+    endCombo_->setMinimumWidth(endTextWidth + 48);
+    endCombo_->view()->setMinimumWidth(endTextWidth + 48);
+    endCombo_->view()->setTextElideMode(Qt::ElideNone);
     auto* saveBtn = mk(":/icons/save.svg", T("Btn.Save"), T("Tip.Save"));
     auto* openBtn = mk(":/icons/folder-open.svg", T("Btn.Open"), T("Tip.Open"));
     endRow->addWidget(endCombo_);
@@ -1008,11 +1029,25 @@ void PlaylistDock::updateTransportIcons() {
     playPauseBtn_->setToolTip(T("Tip.Pause"));
 }
 
+void PlaylistDock::updateVolume() {
+    if (!volume_) return;
+    const bool bound = controller_.isBound();
+    if (volume_->isEnabled() != bound) volume_->setEnabled(bound);
+    if (volume_->isSliderDown()) return;
+    const float gain = bound ? controller_.volume() : 0.0f;
+    const int value = qRound(qBound(0.0f, gain, 1.0f) * 100.0f);
+    const QSignalBlocker blocker(volume_);
+    if (volume_->value() != value) volume_->setValue(value);
+    const QString tip = QString::number(qRound(gain * 100.0f)) + QStringLiteral("%");
+    if (volume_->toolTip() != tip) volume_->setToolTip(tip);
+}
+
 void PlaylistDock::updateMuteButton() {
     if (!muteBtn_) return;
     const bool bound = controller_.isBound();
     const bool muted = bound && controller_.isMuted();
     muteBtn_->setEnabled(bound);
+    updateVolume();
     muteBtn_->setChecked(muted);
     muteBtn_->setIcon(tintedIcon(muted ? QStringLiteral(":/icons/volume-x.svg")
                                        : QStringLiteral(":/icons/volume.svg")));
@@ -2202,6 +2237,7 @@ void PlaylistDock::onTick() {
     // The countdown to a scheduled start lives in the same line as "up next".
     if (library_.active().scheduledStartMs >= 0) updateNowPlaying();
     updateTransportIcons();
+    updateVolume();
     snapshotPlayback();
 
     // Remote clients follow playback through this event instead of polling.

@@ -202,6 +202,7 @@ private:
     void updateSelectedTotals();
     void updateTransportIcons();
     void updateMuteButton();
+    void updateVolume();
     void updatePlaylistCombo();
     QString itemText(int row) const;
     void addPaths(const QStringList& paths, bool recordUndo = true, int destination = -1);
@@ -323,6 +324,7 @@ private:
     QLabel* nowMeta_ = nullptr;
     QLabel* upNext_ = nullptr;
     QSlider* seek_ = nullptr;
+    QSlider* volume_ = nullptr;
     QLabel* timeLabel_ = nullptr;
     QLabel* totalsLabel_ = nullptr;
     QLabel* selectedTotalsLabel_ = nullptr;
