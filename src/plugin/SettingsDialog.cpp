@@ -10,6 +10,10 @@
 #include <QFontComboBox>
 #include <QSpinBox>
 #include <QFont>
+#include <QFontMetricsF>
+#include <QGlyphRun>
+#include <QRawFont>
+#include <QTextLayout>
 #include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -128,6 +132,55 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     connect(playlistFont_, &QFontComboBox::currentFontChanged, preview, refreshPreview);
     connect(playlistFontSize_, &QSpinBox::valueChanged, preview, refreshPreview);
     inner->addWidget(preview);
+    // Temporary comparison only: use the same Qt text layout and the same
+    // unmodified Unicode sample for all three standard hinting preferences.
+    // No playlist mutation, background work, or diagnostic in the paint loop.
+    auto* comparison = new QLabel();
+    comparison->setTextFormat(Qt::PlainText);
+    comparison->setWordWrap(true);
+    comparison->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    inner->addWidget(comparison);
+    auto refreshComparison = [this, comparison]() {
+        const QString sample = QStringLiteral("A\u25a0");
+        const QString family = playlistFont_->currentFont().family();
+        const int size = playlistFontSize_->value();
+        QStringList lines;
+        const QFont::HintingPreference modes[] = {
+            QFont::PreferDefaultHinting, QFont::PreferNoHinting, QFont::PreferVerticalHinting
+        };
+        const char* names[] = {"Default", "No hinting", "Vertical hinting"};
+        for (int i = 0; i < 3; ++i) {
+            QFont f(family, size);
+            f.setWeight(QFont::Normal);
+            f.setLetterSpacing(QFont::PercentageSpacing, 100);
+            f.setHintingPreference(modes[i]);
+            QTextLayout layout(sample, f, comparison);
+            layout.beginLayout();
+            QTextLine line = layout.createLine();
+            if (line.isValid()) line.setLineWidth(256);
+            layout.endLayout();
+            QStringList glyphs;
+            for (int j = 0; j < sample.size(); ++j) {
+                const auto runs = layout.glyphRuns(j, 1);
+                for (const auto& run : runs) {
+                    const QRawFont raw = run.rawFont();
+                    const auto ids = run.glyphIndexes();
+                    if (!raw.isValid() || ids.isEmpty()) continue;
+                    const QRectF rect = raw.boundingRect(ids.first());
+                    glyphs << QStringLiteral("%1: %2 / %3 x %4 px")
+                        .arg(j == 0 ? QStringLiteral("A") : QStringLiteral("U+25A0"))
+                        .arg(raw.familyName())
+                        .arg(rect.width(), 0, 'f', 1)
+                        .arg(rect.height(), 0, 'f', 1);
+                }
+            }
+            lines << QString::fromLatin1(names[i]) + QStringLiteral(": ") + glyphs.join(QStringLiteral("; "));
+        }
+        comparison->setText(lines.join(QLatin1Char('\n')));
+    };
+    connect(playlistFont_, &QFontComboBox::currentFontChanged, comparison, refreshComparison);
+    connect(playlistFontSize_, &QSpinBox::valueChanged, comparison, refreshComparison);
+    refreshComparison();
     auto* resetFont = new QPushButton(T("Settings.PlaylistFontReset"));
     connect(resetFont, &QPushButton::clicked, this, [this]() {
         playlistFont_->setCurrentFont(QFont(QStringLiteral("Segoe UI"), 10));
