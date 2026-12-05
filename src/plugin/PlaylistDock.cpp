@@ -221,10 +221,10 @@ private:
 
 QString seekTimeText(long long cur, long long dur) {
     const long long remaining = std::max(0LL, dur - cur);
-    return QStringLiteral("%1 / %2   -%3")
+    return QStringLiteral("%1   -%2   / %3")
         .arg(QString::fromStdString(pld::formatDuration(cur)),
-             QString::fromStdString(pld::formatDuration(dur)),
-             QString::fromStdString(pld::formatDuration(remaining)));
+             QString::fromStdString(pld::formatDuration(remaining)),
+             QString::fromStdString(pld::formatDuration(dur)));
 }
 
 class ItemDelegate : public QStyledItemDelegate {
@@ -370,7 +370,8 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
     statusTimer_ = new QTimer(this);
     statusTimer_->setSingleShot(true);
     connect(statusTimer_, &QTimer::timeout, this, [this]() {
-        if (status_) status_->clear();
+        if (status_) { status_->clear(); status_->hide(); }
+        if (loadedLabel_) loadedLabel_->show();
     });
 
     // The library used to be written to disk on every rebuild — that is once per
@@ -543,8 +544,8 @@ void PlaylistDock::buildUi() {
     auto* root = new QWidget(this);
     root->setObjectName("pldRoot");
     auto* col = new QVBoxLayout(root);
-    col->setContentsMargins(6, 6, 6, 6);
-    col->setSpacing(5);
+    col->setContentsMargins(4, 4, 4, 4);
+    col->setSpacing(3);
 
     auto inlineLabel = [this](const QString& text) {
         auto* l = new QLabel(text);
@@ -610,13 +611,11 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(8, 6, 8, 6);
-    cardCol->setSpacing(3);
+    cardCol->setContentsMargins(6, 3, 6, 3);
+    cardCol->setSpacing(2);
 
     auto* titleRow = new QHBoxLayout();
     titleRow->setSpacing(6);
-    auto* nowIcon = new QLabel();
-    nowIcon->setPixmap(tintedIcon(":/icons/music.svg").pixmap(kIconPx, kIconPx));
     auto* nowTitle = new ElidedLabel(T("Card.Idle"));
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
@@ -627,9 +626,9 @@ void PlaylistDock::buildUi() {
     nowMeta_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     // The title shortens to make room; the duration never does.
     nowMeta_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    titleRow->addWidget(nowIcon);
     titleRow->addWidget(nowTitle_, 1);
-    titleRow->addWidget(nowMeta_);
+    nowMeta_->setParent(card_);
+    nowMeta_->hide();
     cardCol->addLayout(titleRow);
 
     seek_ = new SeekSlider();
@@ -664,10 +663,9 @@ void PlaylistDock::buildUi() {
     muteBtn_->setCheckable(true);
     auto* panicBtn = mk(":/icons/panic.svg", T("Btn.Panic"), T("Tip.Panic"));
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
-    for (auto* b : {prevBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_}) trRow->addWidget(b);
+    for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_, panicBtn})
+        trRow->addWidget(b);
     trRow->addStretch(1);
-    trRow->addWidget(panicBtn);
-    trRow->addWidget(playSelBtn);
     cardCol->addLayout(trRow);
     col->addWidget(card_);
 
@@ -716,13 +714,14 @@ void PlaylistDock::buildUi() {
     auto* totals = new ElidedLabel();
     totals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     totalsLabel_ = totals;
-    opsRow->addWidget(totalsLabel_);
-    col->addLayout(opsRow);
+    totals->setAutoToolTip(true);
     auto* selectedTotals = new ElidedLabel();
     selectedTotals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     selectedTotals->setAutoToolTip(true);
     selectedTotalsLabel_ = selectedTotals;
-    col->addWidget(selectedTotalsLabel_);
+    opsRow->addWidget(selectedTotalsLabel_);
+    opsRow->addWidget(totalsLabel_);
+    col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
             selectedTotals, [this]() { updateSelectedTotals(); });
 
@@ -740,19 +739,17 @@ void PlaylistDock::buildUi() {
     }
     const int modeIdx = endCombo_->findData(static_cast<int>(engine_.mode()));
     endCombo_->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
-    endCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    endCombo_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     keepComboNarrow(endCombo_);
     auto* saveBtn = mk(":/icons/save.svg", T("Btn.Save"), T("Tip.Save"));
     auto* openBtn = mk(":/icons/folder-open.svg", T("Btn.Open"), T("Tip.Open"));
-    endRow->addWidget(endCombo_, 1);
+    endRow->addWidget(endCombo_);
     endRow->addWidget(saveBtn);
     endRow->addWidget(openBtn);
-    col->addLayout(endRow);
 
     auto* loaded = new ElidedLabel(T("NoPlaylist"));
-    loaded->setAutoToolTip(true);
+    loaded->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     loadedLabel_ = loaded;
-    col->addWidget(loadedLabel_);
 
     // One line, always reserved. The status text comes and goes after almost
     // every action; a wrapping label that was empty and then not made the whole
@@ -762,7 +759,7 @@ void PlaylistDock::buildUi() {
     auto* status = new ElidedLabel();
     status->setAutoToolTip(true);
     status_ = status;
-    col->addWidget(status_);
+    status_->hide();
 
     // The version is a plain, fixed-width label. It used to be a rich-text label
     // that also carried the "update to vX.Y.Z" link: a QLabel's minimum width is
@@ -789,12 +786,14 @@ void PlaylistDock::buildUi() {
     updateLink_->setVisible(!updateText_.isEmpty());
     updateLink_->setText(updateText_);
     auto* settingsBtn = mk(":/icons/settings.svg", T("Btn.Settings"), T("Tip.Settings"));
-    auto* verRow = new QHBoxLayout();
-    verRow->setSpacing(6);
-    verRow->addWidget(settingsBtn);
-    verRow->addWidget(updateLink_, 1);
-    verRow->addWidget(versionLabel_);
-    col->addLayout(verRow);
+    versionLabel_->setParent(root);
+    versionLabel_->hide();
+    endRow->addWidget(settingsBtn);
+    endRow->addWidget(loadedLabel_, 1);
+    endRow->addWidget(status_, 1);
+    endRow->addWidget(updateLink_);
+    col->addLayout(endRow);
+
 
     // buildUi() runs again on a language change, so swap the previous contents
     // out rather than stacking a second widget in the layout.
@@ -1050,11 +1049,9 @@ void PlaylistDock::updateNowPlaying() {
     } else if (waiting) {
         upNext_->setText(T("Card.Pending"));
     } else {
-        const int nextIdx = engine_.upNextIndex();
-        upNext_->setText(nextIdx >= 0 && nextIdx < playlist_.size()
-                             ? T("Card.UpNext").arg(itemText(nextIdx))
-                             : QString());
+        upNext_->clear();
     }
+    upNext_->setVisible(!upNext_->text().isEmpty());
     QPalette pal = upNext_->palette();
     pal.setColor(QPalette::WindowText,
                  alarming ? pld::style::warning(palette()) : pld::style::textSecondary(palette()));
@@ -2444,6 +2441,8 @@ void PlaylistDock::setStatus(const QString& msg, StatusKind kind) {
     }
     status_->setStyleSheet(QStringLiteral("color:%1;").arg(color.name()));
     status_->setText(msg);
+    status_->setVisible(!msg.isEmpty());
+    if (loadedLabel_) loadedLabel_->setVisible(msg.isEmpty());
     // Transient feedback clears itself; things that went wrong stay up until
     // something else happens, because they are what the operator needs to read.
     if (statusTimer_) {
