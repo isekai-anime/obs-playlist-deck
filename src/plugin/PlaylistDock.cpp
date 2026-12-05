@@ -578,6 +578,9 @@ void PlaylistDock::buildUi() {
     model_ = new PlaylistModel(this);
     list_ = new PlaylistView();
     list_->setModel(model_);
+    QFont listFont(QStringLiteral("Segoe UI"), 10);
+    listFont.setWeight(QFont::Normal);
+    list_->setFont(listFont);
     list_->setItemDelegate(new ItemDelegate(list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
