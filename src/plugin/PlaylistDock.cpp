@@ -221,10 +221,8 @@ private:
 
 QString seekTimeText(long long cur, long long dur) {
     const long long remaining = std::max(0LL, dur - cur);
-    return QStringLiteral("%1   -%2   / %3")
-        .arg(QString::fromStdString(pld::formatDuration(cur)),
-             QString::fromStdString(pld::formatDuration(remaining)),
-             QString::fromStdString(pld::formatDuration(dur)));
+    return QStringLiteral("%1 / %2 / %3")
+        .arg(listDuration(cur), listDuration(remaining), listDuration(dur));
 }
 
 class ItemDelegate : public QStyledItemDelegate {
@@ -371,7 +369,7 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
     statusTimer_->setSingleShot(true);
     connect(statusTimer_, &QTimer::timeout, this, [this]() {
         if (status_) { status_->clear(); status_->hide(); }
-        if (loadedLabel_) loadedLabel_->show();
+
     });
 
     // The library used to be written to disk on every rebuild — that is once per
@@ -639,22 +637,19 @@ void PlaylistDock::buildUi() {
     seek_->setToolTip(T("Card.Progress"));
     cardCol->addWidget(seek_);
 
-    auto* timeRow = new QHBoxLayout();
     timeLabel_ = new QLabel();
     // Tabular figures: a proportional font makes the counter jitter as digits
     // change, which is exactly what peripheral vision notices.
     timeLabel_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    timeLabel_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    timeLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    timeLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* upNext = new ElidedLabel();
     upNext->setAutoToolTip(true);
     upNext->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     upNext_ = upNext;
-    timeRow->addWidget(timeLabel_);
-    timeRow->addWidget(upNext_, 1);
-    cardCol->addLayout(timeRow);
 
     auto* trRow = new QHBoxLayout();
-    trRow->setSpacing(3);
+    trRow->setSpacing(1);
     auto* prevBtn = mk(":/icons/skip-back.svg", T("Btn.Prev"), T("Tip.Prev"));
     playPauseBtn_ = mk(":/icons/play.svg", T("Btn.Pause"), T("Tip.Pause"));
     auto* stopBtn = mk(":/icons/stop.svg", T("Btn.Stop"), T("Tip.Stop"));
@@ -663,9 +658,13 @@ void PlaylistDock::buildUi() {
     muteBtn_->setCheckable(true);
     auto* panicBtn = mk(":/icons/panic.svg", T("Btn.Panic"), T("Tip.Panic"));
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
-    for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_, panicBtn})
+    for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_, panicBtn}) {
+        b->setFixedSize(24, kButtonPx);
         trRow->addWidget(b);
+    }
+    trRow->addWidget(upNext_, 1);
     trRow->addStretch(1);
+    trRow->addWidget(timeLabel_);
     cardCol->addLayout(trRow);
     col->addWidget(card_);
 
@@ -720,6 +719,7 @@ void PlaylistDock::buildUi() {
     selectedTotals->setAutoToolTip(true);
     selectedTotalsLabel_ = selectedTotals;
     opsRow->addWidget(selectedTotalsLabel_);
+    opsRow->addSpacing(12);
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
@@ -740,7 +740,7 @@ void PlaylistDock::buildUi() {
     const int modeIdx = endCombo_->findData(static_cast<int>(engine_.mode()));
     endCombo_->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
     endCombo_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    keepComboNarrow(endCombo_);
+    endCombo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     auto* saveBtn = mk(":/icons/save.svg", T("Btn.Save"), T("Tip.Save"));
     auto* openBtn = mk(":/icons/folder-open.svg", T("Btn.Open"), T("Tip.Open"));
     endRow->addWidget(endCombo_);
@@ -789,9 +789,11 @@ void PlaylistDock::buildUi() {
     versionLabel_->setParent(root);
     versionLabel_->hide();
     endRow->addWidget(settingsBtn);
-    endRow->addWidget(loadedLabel_, 1);
+    loadedLabel_->setParent(root);
+    loadedLabel_->hide();
     endRow->addWidget(status_, 1);
     endRow->addWidget(updateLink_);
+    endRow->addStretch(1);
     col->addLayout(endRow);
 
 
@@ -2442,7 +2444,7 @@ void PlaylistDock::setStatus(const QString& msg, StatusKind kind) {
     status_->setStyleSheet(QStringLiteral("color:%1;").arg(color.name()));
     status_->setText(msg);
     status_->setVisible(!msg.isEmpty());
-    if (loadedLabel_) loadedLabel_->setVisible(msg.isEmpty());
+
     // Transient feedback clears itself; things that went wrong stay up until
     // something else happens, because they are what the operator needs to read.
     if (statusTimer_) {
