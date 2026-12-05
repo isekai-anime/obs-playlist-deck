@@ -236,7 +236,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
         const QFont rowFont = font_;
-        s.setHeight(std::max(std::max(s.height(), pld::style::kRowPx), QFontMetrics(rowFont).height() + 6));
+        s.setHeight(std::max(21, QFontMetrics(rowFont).height() + 2));
         // The row is drawn to fit whatever width the list has - the title is
         // elided, the duration kept - so it never asks for more. Reporting the
         // width of the full title is what made a long one hold the dock open.
@@ -265,7 +265,7 @@ public:
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
 
-        QRect r = opt.rect.adjusted(4, 0, -4, 0);
+        QRect r = opt.rect.adjusted(2, 0, -2, 0);
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
@@ -279,19 +279,19 @@ public:
             digitWidth = std::max(digitWidth, fm.horizontalAdvance(ch));
         const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
         const QString num = QStringLiteral("%1").arg(number, places, 10, QLatin1Char('0'));
-        const int numW = places * digitWidth + 3;
-        QRect numRect(r.left() + 4, r.top(), numW, r.height());
+        const int numW = places * digitWidth + 1;
+        QRect numRect(r.left() + 1, r.top(), numW, r.height());
         painter->setPen(ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
-        const int durW = 6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')) + 8;
+        const int durW = std::max(6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')), fm.horizontalAdvance(duration)) + 3;
         QRect durRect(r.right() - durW + 1, r.top(), durW, r.height());
         painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
 
         // Title: preserve the beginning, never hide the middle.
-        const int titleLeft = numRect.right() + 9;
-        QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 4), r.height());
+        const int titleLeft = numRect.right() + 5;
+        QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 3), r.height());
         painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
                           fm.elidedText(index.data(Qt::DisplayRole).toString(),
                                                     Qt::ElideRight, titleRect.width()));
@@ -697,7 +697,7 @@ void PlaylistDock::buildUi() {
 
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
-    opsRow->setSpacing(3);
+    opsRow->setSpacing(2);
     auto* addBtn = mk(":/icons/plus.svg", T("Btn.Add"), T("Tip.Add"));
     auto* rmBtn = mk(":/icons/minus.svg", T("Btn.Remove"), T("Tip.Remove"));
     auto* upBtn = mk(":/icons/chevron-up.svg", T("Btn.Up"), T("Tip.Up"));
@@ -705,21 +705,24 @@ void PlaylistDock::buildUi() {
     auto* renameBtn = mk(":/icons/pencil.svg", T("Btn.Rename"), T("Tip.Rename"));
     auto* clrBtn = mk(":/icons/trash.svg", T("Btn.Clear"), T("Tip.Clear"));
     undoBtn_ = mk(":/icons/undo.svg", T("Btn.Undo"), T("Tip.Undo"));
-    for (auto* b : {addBtn, rmBtn, upBtn, downBtn, renameBtn, clrBtn, undoBtn_})
+    for (auto* b : {addBtn, rmBtn, upBtn, downBtn, renameBtn, clrBtn, undoBtn_}) {
+        b->setFixedSize(24, kButtonPx);
         opsRow->addWidget(b);
+    }
     opsRow->addStretch(1);
     // Shortens before it widens the dock: the buttons beside it are the part
     // that must stay whole.
-    auto* totals = new ElidedLabel();
+    auto* totals = new QLabel();
+    totals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     totals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     totalsLabel_ = totals;
-    totals->setAutoToolTip(true);
-    auto* selectedTotals = new ElidedLabel();
+    auto* selectedTotals = new QLabel();
+    selectedTotals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     selectedTotals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    selectedTotals->setAutoToolTip(true);
+
     selectedTotalsLabel_ = selectedTotals;
     opsRow->addWidget(selectedTotalsLabel_);
-    opsRow->addSpacing(12);
+    opsRow->addSpacing(8);
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
