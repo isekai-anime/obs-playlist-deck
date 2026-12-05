@@ -257,11 +257,18 @@ public:
         const int number = index.row() + 1;
 
         painter->save();
-        // Background: selection and hover come from the style so the dock keeps
-        // looking like the rest of OBS.
-        opt.text.clear();
-        if (opt.widget)
-            opt.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        // State is indicated by ink, not by filled selection/hover backgrounds.
+        const bool selected = opt.state.testFlag(QStyle::State_Selected);
+        QColor ink = pld::style::textSecondary(pal);
+        if (selected) ink = pal.color(QPalette::Base).lightness() < 128
+                            ? QColor(Qt::white) : pal.color(QPalette::Text);
+        if (current) ink = pld::style::accent(pal);
+        if (missing) ink = pld::style::warning(pal);
+        if (current && selected) {
+            painter->setPen(pld::style::accent(pal));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRect(opt.rect.adjusted(1, 1, -2, -2));
+        }
 
         QRect r = opt.rect.adjusted(4, 0, -4, 0);
         if (current) {
@@ -283,7 +290,7 @@ public:
         const QString num = QStringLiteral("%1").arg(number, places, 10, QLatin1Char('0'));
         const int numW = places * digitWidth + 3;
         QRect numRect(r.left() + 4, r.top(), numW, r.height());
-        painter->setPen(pld::style::textSecondary(pal));
+        painter->setPen(ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
@@ -294,16 +301,8 @@ public:
         // Title: preserve the beginning, never hide the middle.
         const int titleLeft = numRect.right() + 9;
         QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 4), r.height());
-        QColor ink = pal.color(QPalette::Text);
-        if (opt.state & QStyle::State_Selected) ink = pal.color(QPalette::HighlightedText);
-        if (missing) ink = pld::style::warning(pal);
-        else if (current) ink = pld::style::accent(pal);
-        painter->setPen(ink);
-        QFont f = digits;
-        f.setBold(current);
-        painter->setFont(f);
         painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
-                          QFontMetrics(f).elidedText(index.data(Qt::DisplayRole).toString(),
+                          fm.elidedText(index.data(Qt::DisplayRole).toString(),
                                                     Qt::ElideRight, titleRect.width()));
         painter->restore();
     }
