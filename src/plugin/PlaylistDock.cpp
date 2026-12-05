@@ -123,7 +123,8 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
-        s.setHeight(std::max(s.height(), pld::style::kRowPx));
+        const QFont rowFont = option.widget ? option.widget->font() : option.font;
+        s.setHeight(std::max(std::max(s.height(), pld::style::kRowPx), QFontMetrics(rowFont).height() + 6));
         // The row is drawn to fit whatever width the list has - the title is
         // elided, the duration kept - so it never asks for more. Reporting the
         // width of the full title is what made a long one hold the dock open.
@@ -156,7 +157,7 @@ public:
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
-        QFont digits(QStringLiteral("Segoe UI"), 10);
+        QFont digits = opt.widget ? opt.widget->font() : opt.font;
         digits.setWeight(QFont::Normal);
         digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
@@ -582,7 +583,7 @@ void PlaylistDock::buildUi() {
     model_ = new PlaylistModel(this);
     list_ = new PlaylistView();
     list_->setModel(model_);
-    QFont listFont(QStringLiteral("Segoe UI"), 10);
+    QFont listFont(settings_.playlistFont, settings_.playlistFontSize);
     listFont.setWeight(QFont::Normal);
     list_->setFont(listFont);
     list_->setItemDelegate(new ItemDelegate(list_));
@@ -2411,9 +2412,18 @@ void PlaylistDock::onOpenSettings() {
     if (dlg.exec() != QDialog::Accepted) return;
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
+    const bool fontChanged = edited.playlistFont != settings_.playlistFont ||
+                             edited.playlistFontSize != settings_.playlistFontSize;
     settings_ = edited;
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
+    else if (fontChanged && list_) {
+        QFont f(settings_.playlistFont, settings_.playlistFontSize);
+        f.setWeight(QFont::Normal);
+        list_->setFont(f);
+        list_->doItemsLayout();
+        list_->viewport()->update();
+    }
     setStatus(T("Settings.Saved"), StatusKind::Success);
 }
 

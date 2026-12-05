@@ -6,6 +6,8 @@
 
 class QCheckBox;
 class QComboBox;
+class QFontComboBox;
+class QSpinBox;
 class SceneComboBox;
 class QMouseEvent;
 
@@ -46,6 +48,8 @@ signals:
 
 private:
     DeckSettings base_;
+    QFontComboBox* playlistFont_ = nullptr;
+    QSpinBox* playlistFontSize_ = nullptr;
     QCheckBox* probe_ = nullptr;
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;

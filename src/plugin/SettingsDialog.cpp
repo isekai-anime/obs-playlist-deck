@@ -7,6 +7,9 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFontComboBox>
+#include <QSpinBox>
+#include <QFont>
 #include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -98,6 +101,39 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     bodyCol->setSpacing(12);
 
     QVBoxLayout* inner = nullptr;
+
+    // ---- Playlist appearance ---------------------------------------------
+    bodyCol->addWidget(group(T("Settings.PlaylistAppearance"), &inner));
+    inner->addWidget(captionLabel(T("Settings.PlaylistFont")));
+    playlistFont_ = new QFontComboBox();
+    playlistFont_->setCurrentFont(QFont(current.playlistFont, current.playlistFontSize));
+    playlistFont_->setAccessibleName(T("Settings.PlaylistFont"));
+    playlistFont_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    inner->addWidget(playlistFont_);
+    inner->addWidget(captionLabel(T("Settings.PlaylistFontSize")));
+    playlistFontSize_ = new QSpinBox();
+    playlistFontSize_->setRange(8, 24);
+    playlistFontSize_->setValue(current.playlistFontSize);
+    playlistFontSize_->setAccessibleName(T("Settings.PlaylistFontSize"));
+    inner->addWidget(playlistFontSize_);
+    auto* preview = new QLabel(QStringLiteral("001  [\u25a0\u25a0\u25a0\u25a0NEXT\u25a0\u25a0\u25a0\u25a0]  00:23:42"));
+    preview->setWordWrap(true);
+    auto refreshPreview = [this, preview]() {
+        QFont f(playlistFont_->currentFont().family(), playlistFontSize_->value());
+        f.setWeight(QFont::Normal);
+        f.setLetterSpacing(QFont::PercentageSpacing, 100);
+        preview->setFont(f);
+    };
+    connect(playlistFont_, &QFontComboBox::currentFontChanged, preview, refreshPreview);
+    connect(playlistFontSize_, &QSpinBox::valueChanged, preview, refreshPreview);
+    inner->addWidget(preview);
+    auto* resetFont = new QPushButton(T("Settings.PlaylistFontReset"));
+    connect(resetFont, &QPushButton::clicked, this, [this]() {
+        playlistFont_->setCurrentFont(QFont(QStringLiteral("Segoe UI"), 10));
+        playlistFontSize_->setValue(10);
+    });
+    inner->addWidget(resetFont);
+    refreshPreview();
 
     // ---- Playback ---------------------------------------------------------
     bodyCol->addWidget(group(T("Settings.SectionPlayback"), &inner));
@@ -205,6 +241,8 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
 
 DeckSettings SettingsDialog::result() const {
     DeckSettings out = base_;
+    out.playlistFont = playlistFont_->currentFont().family();
+    out.playlistFontSize = playlistFontSize_->value();
     out.enableProbe = probe_->isChecked();
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();

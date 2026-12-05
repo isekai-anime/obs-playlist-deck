@@ -67,6 +67,9 @@ DeckSettings SettingsStore::loadSettings() const {
     out.autoSwitchScene = o.value("autoSwitchScene").toString();
     out.autoSwitchEffect = pld::switchEffectFromInt(o.value("autoSwitchEffect").toInt(0));
     out.language = o.value("language").toString("auto");
+    out.playlistFont = o.value("playlistFont").toString("Segoe UI").trimmed();
+    if (out.playlistFont.isEmpty()) out.playlistFont = QStringLiteral("Segoe UI");
+    out.playlistFontSize = qBound(8, o.value("playlistFontSize").toInt(10), 24);
     out.lastDir = o.value("lastDir").toString();
     return out;
 }
@@ -88,6 +91,8 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["autoSwitchScene"] = settings.autoSwitchScene;
     o["autoSwitchEffect"] = static_cast<int>(settings.autoSwitchEffect);
     o["language"] = settings.language;
+    o["playlistFont"] = settings.playlistFont;
+    o["playlistFontSize"] = settings.playlistFontSize;
     o["lastDir"] = settings.lastDir;
     return writeAtomically(path, QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

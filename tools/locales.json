@@ -816,6 +816,54 @@
       "ru-RU": "Выбрано: %1 · %2",
       "zh-CN": "已选 %1 项 · %2"
     },
+    "Settings.PlaylistAppearance": {
+      "en-US": "Playlist appearance",
+      "ja-JP": "プレイリストの表示",
+      "de-DE": "Wiedergabelistenansicht",
+      "es-ES": "Aspecto de la lista",
+      "fr-FR": "Apparence de la liste",
+      "it-IT": "Aspetto playlist",
+      "ko-KR": "재생 목록 표시",
+      "pt-BR": "Aparência da lista",
+      "ru-RU": "Вид списка воспроизведения",
+      "zh-CN": "播放列表外观"
+    },
+    "Settings.PlaylistFont": {
+      "en-US": "Font",
+      "ja-JP": "フォント名",
+      "de-DE": "Schriftart",
+      "es-ES": "Fuente",
+      "fr-FR": "Police",
+      "it-IT": "Carattere",
+      "ko-KR": "글꼴",
+      "pt-BR": "Fonte",
+      "ru-RU": "Шрифт",
+      "zh-CN": "字体"
+    },
+    "Settings.PlaylistFontSize": {
+      "en-US": "Font size",
+      "ja-JP": "文字サイズ",
+      "de-DE": "Schriftgröße",
+      "es-ES": "Tamaño de fuente",
+      "fr-FR": "Taille de police",
+      "it-IT": "Dimensione carattere",
+      "ko-KR": "글자 크기",
+      "pt-BR": "Tamanho da fonte",
+      "ru-RU": "Размер шрифта",
+      "zh-CN": "字号"
+    },
+    "Settings.PlaylistFontReset": {
+      "en-US": "Reset font",
+      "ja-JP": "フォントを初期設定に戻す",
+      "de-DE": "Schrift zurücksetzen",
+      "es-ES": "Restablecer fuente",
+      "fr-FR": "Réinitialiser la police",
+      "it-IT": "Ripristina carattere",
+      "ko-KR": "글꼴 초기화",
+      "pt-BR": "Redefinir fonte",
+      "ru-RU": "Сбросить шрифт",
+      "zh-CN": "重置字体"
+    },
     "Btn.Rename": {
       "en-US": "Rename",
       "it-IT": "Rinomina",
