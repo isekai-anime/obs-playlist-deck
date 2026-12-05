@@ -222,21 +222,11 @@ void PlaylistView::paintEvent(QPaintEvent* e) {
         if (internalDropRow(internalDropPos_, &y) >= 0) {
             y = qBound(3, y, r.height() - 4);
             const QPoint left(5, y), right(r.width() - 6, y);
-            QPen outline(QColor(20, 20, 20));
-            outline.setWidth(5);
-            outline.setCapStyle(Qt::RoundCap);
-            p.setPen(outline);
-            p.drawLine(left, right);
-            const QColor accent(85, 170, 255);
-            QPen line(accent);
-            line.setWidth(3);
-            line.setCapStyle(Qt::RoundCap);
+            QPen line(pld::style::accent(palette()));
+            line.setWidth(1);
+            line.setCapStyle(Qt::FlatCap);
             p.setPen(line);
             p.drawLine(left, right);
-            p.setPen(Qt::NoPen);
-            p.setBrush(accent);
-            p.drawEllipse(left, 3, 3);
-            p.drawEllipse(right, 3, 3);
         }
     }
 

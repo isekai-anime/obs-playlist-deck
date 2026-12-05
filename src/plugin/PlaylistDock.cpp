@@ -257,8 +257,10 @@ public:
         const int number = index.row() + 1;
 
         painter->save();
-        // State is indicated by ink, not by filled selection/hover backgrounds.
+        // A restrained darker surface marks selected/current rows without outlines.
         const bool selected = opt.state.testFlag(QStyle::State_Selected);
+        if (selected || current)
+            painter->fillRect(opt.rect, QColor(0, 0, 0, 45));
         QColor ink = pld::style::textSecondary(pal);
         if (selected) ink = pal.color(QPalette::Base).lightness() < 128
                             ? QColor(Qt::white) : pal.color(QPalette::Text);
