@@ -49,7 +49,7 @@ void PlaylistView::setPlaceholder(const QString& title, const QString& hint) {
 int PlaylistView::internalDropRow(const QPoint& pos, int* lineY) const {
     if (!model() || !viewport()->rect().contains(pos)) return -1;
     const int count = model()->rowCount();
-    if (count == 0) return -1;
+    if (count == 0) { if (lineY) *lineY = 3; return 0; }
     // Use vertical row geometry, not indexAt's item hit region: a cursor
     // over the blank width of a short title or between rows must not append.
     int last = -1;
@@ -65,7 +65,7 @@ int PlaylistView::internalDropRow(const QPoint& pos, int* lineY) const {
         last = i;
         lastBottom = rect.bottom() + 1;
     }
-    if (last < 0) return -1;
+    if (last < 0) { if (lineY) *lineY = 3; return count; }
     if (lineY) *lineY = lastBottom;
     return last + 1;
 }
@@ -99,9 +99,14 @@ void PlaylistView::startDrag(Qt::DropActions supportedActions) {
 void PlaylistView::dragEnterEvent(QDragEnterEvent* e) {
     internalDropActive_ = false;
     if (e->mimeData()->hasUrls()) {
-        dropActive_ = true;
+        dropActive_ = false;
+        internalDropPos_ = e->position().toPoint();
+        internalDropActive_ = internalDropRow(internalDropPos_) >= 0;
         viewport()->update();
-        e->acceptProposedAction();
+        if (internalDropActive_ && (e->possibleActions() & Qt::CopyAction)) {
+            e->setDropAction(Qt::CopyAction);
+            e->accept();
+        } else e->ignore();
     } else {
         QListView::dragEnterEvent(e); // internal move
     }
@@ -109,7 +114,13 @@ void PlaylistView::dragEnterEvent(QDragEnterEvent* e) {
 
 void PlaylistView::dragMoveEvent(QDragMoveEvent* e) {
     if (e->mimeData()->hasUrls()) {
-        e->acceptProposedAction();
+        internalDropPos_ = e->position().toPoint();
+        internalDropActive_ = internalDropRow(internalDropPos_) >= 0;
+        viewport()->update();
+        if (internalDropActive_ && (e->possibleActions() & Qt::CopyAction)) {
+            e->setDropAction(Qt::CopyAction);
+            e->accept();
+        } else e->ignore();
         return;
     }
     QListView::dragMoveEvent(e); // keep native edge autoscroll
@@ -140,16 +151,18 @@ void PlaylistView::dropEvent(QDropEvent* e) {
     internalDropActive_ = false;
     dropActive_ = false;
     viewport()->update();
-    // Files from the file manager retain their original behavior.
+    // External files are copied into the list at the same boundary as the marker.
     if (e->mimeData()->hasUrls()) {
         QStringList paths;
         for (const QUrl& u : e->mimeData()->urls()) {
             if (u.isLocalFile()) paths << u.toLocalFile();
         }
-        if (!paths.isEmpty()) {
-            e->acceptProposedAction();
-            emit filesDropped(paths);
-        }
+        const int row = internalDropRow(e->position().toPoint());
+        if (!paths.isEmpty() && row >= 0 && (e->possibleActions() & Qt::CopyAction)) {
+            e->setDropAction(Qt::CopyAction);
+            e->accept();
+            emit filesDropped(paths, row);
+        } else e->ignore();
         return;
     }
     if (e->source() == this && (e->possibleActions() & Qt::MoveAction)) {

@@ -21,7 +21,7 @@ public:
     void setPlaceholder(const QString& title, const QString& hint);
 
 signals:
-    void filesDropped(const QStringList& paths);
+    void filesDropped(const QStringList& paths, int destination);
     // Keyboard equivalents of the toolbar, so the dock is operable without a
     // mouse: Return plays, Delete removes, F2 renames.
     void playRequested();

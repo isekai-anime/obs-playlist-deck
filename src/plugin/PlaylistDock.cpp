@@ -1168,7 +1168,7 @@ void PlaylistDock::onRedo() {
     setStatus(T("Status.Redone").arg(QString::fromStdString(label)), StatusKind::Info);
 }
 
-void PlaylistDock::addPaths(const QStringList& paths, bool undoable) {
+void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destination) {
     QStringList added;
     std::set<std::string> known;
     for (const auto& it : playlist_.items()) known.insert(it.path);
@@ -1183,10 +1183,26 @@ void PlaylistDock::addPaths(const QStringList& paths, bool undoable) {
     }
     if (added.isEmpty()) return;
     if (undoable) recordUndo(T("Edit.Add"));
-    for (const auto& f : added)
-        playlist_.add(PlaylistItem{f.toStdString(), mediapath::fileStem(f.toStdString()), -1});
+    const bool insertAtDrop = destination >= 0;
+    const int first = insertAtDrop ? qBound(0, destination, playlist_.size()) : playlist_.size();
+    int at = first;
+    for (const auto& f : added) {
+        const PlaylistItem item{f.toStdString(), mediapath::fileStem(f.toStdString()), -1};
+        if (insertAtDrop) playlist_.insert(at++, item);
+        else playlist_.add(item);
+    }
     engine_.playlistChanged();
     rebuildList();
+    if (insertAtDrop) {
+        if (auto* selection = list_->selectionModel()) {
+            selection->clearSelection();
+            selection->setCurrentIndex(model_->index(first, 0), QItemSelectionModel::NoUpdate);
+            for (int i = first; i < at; ++i)
+                if (!list_->isRowHidden(i))
+                    selection->select(model_->index(i, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        updateNowPlaying();
+    }
     emitPlaylistChanged("added");
     setStatus(T("Status.Added").arg(added.size()), StatusKind::Success);
     startScan(added);
@@ -1341,7 +1357,7 @@ void PlaylistDock::onAddFolder() {
     addPaths(mediaFilesIn(dir, /*recursive=*/true));
 }
 
-void PlaylistDock::onFilesDropped(const QStringList& paths) { addPaths(paths); }
+void PlaylistDock::onFilesDropped(const QStringList& paths, int destination) { addPaths(paths, true, destination); }
 
 void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     if (rows.isEmpty()) return;

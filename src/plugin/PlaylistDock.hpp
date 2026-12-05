@@ -165,7 +165,7 @@ private slots:
     void onMediaEnded();
     void onMediaStarted();
     void onSourceDeactivated();
-    void onFilesDropped(const QStringList& paths);
+    void onFilesDropped(const QStringList& paths, int destination);
     void onRowsMoved(const QVector<int>& rows, int destination);
     void onFilterChanged(const QString& text);
     void onTick();
@@ -203,7 +203,7 @@ private:
     void updateMuteButton();
     void updatePlaylistCombo();
     QString itemText(int row) const;
-    void addPaths(const QStringList& paths, bool recordUndo = true);
+    void addPaths(const QStringList& paths, bool recordUndo = true, int destination = -1);
     void playIndex(int row);
     // Turns an engine decision into status text, a duration capture, a vendor
     // event and a redraw.
