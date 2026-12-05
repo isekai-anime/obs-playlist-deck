@@ -107,6 +107,16 @@ constexpr qint64 kMaxPlaylistBytes = 10ll * 1024 * 1024; // refuse absurd playli
 // Draws a row as three zones — index, title, duration — so durations line up in
 // a column that can be scanned, and the playing item is marked by an accent bar
 // rather than by a full-width highlight that fights the OBS theme.
+// List-only fixed duration format; leave playback and aggregate formats intact.
+QString listDuration(long long ms) {
+    if (ms < 0) return {};
+    const long long sec = ms / 1000;
+    return QStringLiteral("%1:%2:%3")
+        .arg(sec / 3600, 2, 10, QLatin1Char('0'))
+        .arg((sec / 60) % 60, 2, 10, QLatin1Char('0'))
+        .arg(sec % 60, 2, 10, QLatin1Char('0'));
+}
+
 class ItemDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -144,26 +154,27 @@ public:
             painter->fillRect(bar, pld::style::accent(pal));
         }
 
-        const QFontMetrics fm(opt.font);
-        // Index column, dimmed: position matters in a set list.
-        const QString num = QString::number(number);
-        const int numW =
-            std::max(fm.horizontalAdvance(QStringLiteral("99")), fm.horizontalAdvance(num)) + 6;
+        // Use equal-width digits within fixed columns. Keep the title font intact.
+        QFont digits = opt.font;
+        digits.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        digits.setBold(false);
+        painter->setFont(digits);
+        const QFontMetrics fm(digits);
+        const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
+        const QString num = QStringLiteral("%1").arg(number, places, 10, QLatin1Char('0'));
+        const int numW = fm.horizontalAdvance(QString(places, QLatin1Char('0'))) + 6;
         QRect numRect(r.left() + 4, r.top(), numW, r.height());
         painter->setPen(pld::style::textSecondary(pal));
-        painter->drawText(numRect, Qt::AlignLeft | Qt::AlignVCenter, num);
+        painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
-        // Duration column, right aligned.
-        int durW = 0;
-        if (!duration.isEmpty()) {
-            durW = fm.horizontalAdvance(duration) + 8;
-            QRect durRect(r.right() - durW, r.top(), durW, r.height());
-            painter->setPen(pld::style::textSecondary(pal));
-            painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
-        }
+        // Reserve the same duration column even while the duration is unknown.
+        const int durW = fm.horizontalAdvance(QStringLiteral("00:00:00")) + 8;
+        QRect durRect(r.right() - durW + 1, r.top(), durW, r.height());
+        painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
 
-        // Title, elided in the middle so both the name and its ending survive.
-        QRect titleRect(numRect.right() + 2, r.top(), r.width() - numW - durW - 6, r.height());
+        // Title: preserve the beginning, never hide the middle.
+        const int titleLeft = numRect.right() + 4;
+        QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 4), r.height());
         QColor ink = pal.color(QPalette::Text);
         if (opt.state & QStyle::State_Selected) ink = pal.color(QPalette::HighlightedText);
         if (missing) ink = pld::style::warning(pal);
@@ -173,8 +184,8 @@ public:
         f.setBold(current);
         painter->setFont(f);
         painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
-                          fm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle,
-                                        titleRect.width()));
+                          QFontMetrics(f).elidedText(index.data(Qt::DisplayRole).toString(),
+                                                    Qt::ElideRight, titleRect.width()));
         painter->restore();
     }
 };
@@ -570,7 +581,7 @@ void PlaylistDock::buildUi() {
     list_->setItemDelegate(new ItemDelegate(list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list_->setTextElideMode(Qt::ElideMiddle);
+    list_->setTextElideMode(Qt::ElideRight);
     col->addWidget(list_, 1);
 
     // ---- Ops toolbar, attached under the thing it edits --------------------
@@ -775,7 +786,7 @@ void PlaylistDock::rebuildList() {
         row.missing = (cached != existsCache_.constEnd()) && !cached.value();
         row.title = QString::fromStdString(pi.title);
         if (row.missing) row.title += QStringLiteral("  \u26A0 ") + T("FileNotFound");
-        row.duration = QString::fromStdString(formatDuration(pi.durationMs));
+        row.duration = listDuration(pi.durationMs);
         row.current = (i == playlist_.currentIndex());
         rows.append(row);
     }
@@ -1280,7 +1291,7 @@ void PlaylistDock::onScanResults(const QList<ScanResult>& results) {
             row.missing = (cached != existsCache_.constEnd()) && !cached.value();
             row.title = QString::fromStdString(pi.title);
             if (row.missing) row.title += QStringLiteral("  \u26A0 ") + T("FileNotFound");
-            row.duration = QString::fromStdString(formatDuration(pi.durationMs));
+            row.duration = listDuration(pi.durationMs);
             row.current = (i == playlist_.currentIndex());
             const PlaylistRow& shown = model_->rowAt(i);
             if (row.title != shown.title || row.duration != shown.duration ||
