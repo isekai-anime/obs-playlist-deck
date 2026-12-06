@@ -3271,6 +3271,10 @@ void PlaylistDock::onOpenSettings() {
     });
 
     if (dlg.exec() != QDialog::Accepted) {
+        if (settings_.settingsTab != dlg.selectedTab()) {
+            settings_.settingsTab = dlg.selectedTab();
+            saveSettings();
+        }
         applyFont(settings_.playlistFont, settings_.playlistFontSize);
         return;
     }
