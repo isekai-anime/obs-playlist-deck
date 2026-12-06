@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QObject>
+#include <QByteArray>
 #include <QPointer>
 #include <QPoint>
 #include <QString>
@@ -63,6 +64,8 @@ private:
     QTimer chapterPoll_;
     std::unique_ptr<Decode> chapterDecode_;
     Target chapterTarget_;
+    int chapterAttempts_ = 0;
+    QElapsedTimer chapterAttemptClock_;
     bool chapterEnabled_ = false;
     QTimer debounce_;
     QTimer poll_;
@@ -70,6 +73,10 @@ private:
     std::unique_ptr<Decode> decode_;
     Target request_;
     qint64 requestedMs_ = 0;
+    QByteArray cachedFrame_;
+    Target cachedTarget_;
+    qint64 cachedMs_ = -1;
+    int cachedWidth_ = 0;
     bool enabled_ = false;
     bool hovering_ = false;
     bool activated_ = false;
