@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QHash>
+#include <QElapsedTimer>
 #include <QIcon>
 #include <QList>
 #include <QPair>
@@ -300,6 +301,9 @@ private:
     QFileSystemWatcher* watcher_ = nullptr;
 
     bool snappingDock_ = false;
+    QElapsedTimer snapTick_;
+    bool snapResize_ = false;
+    int snapSideX_ = 0, snapSideY_ = 0, snapEdgeX_ = 0, snapEdgeY_ = 0;
     bool obsShutdown_ = false;
     bool refreshing_ = false;        // true while refreshSources() repopulates the combo
     bool switchingPlaylist_ = false; // true while the library combo is repopulated
