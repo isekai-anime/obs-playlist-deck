@@ -92,6 +92,7 @@ public:
     // everything touching sources, the library or hotkeys needs the frontend to
     // have finished loading first.
     void frontendLoaded();
+    void setupFloatingAppearance();
 
     void refreshSources();
     // Releases the strong OBS source reference before its scene collection is
@@ -224,6 +225,7 @@ private:
     QIcon tintedIcon(const QString& resource) const;
     void retintIcons();
     void applyTheme();
+    void applyPlaylistBackground();
     void snapshotStatus();
     void snapshotPlayback(); // just the volatile fields, for the twice-a-second tick
     void emitVendorItemStarted();

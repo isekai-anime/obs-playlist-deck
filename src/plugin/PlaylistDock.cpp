@@ -53,6 +53,8 @@
 #include <QListView>
 #include <QMenu>
 #include <QPainter>
+#include <QPaintEvent>
+#include <QRegion>
 #include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
@@ -226,6 +228,43 @@ QString seekTimeText(long long cur, long long dur) {
     return QStringLiteral("%1 / %2 / %3")
         .arg(listDuration(cur), listDuration(remaining), listDuration(dur));
 }
+
+// Paint the floating dock's content with an alpha channel only in the
+// list viewport. The toolbar, title, list frame and scrollbars stay opaque.
+class PlaylistAlphaRoot final : public QWidget {
+public:
+    explicit PlaylistAlphaRoot(QWidget* parent) : QWidget(parent) {}
+    void setListBackground(QWidget* viewport, int opacity, bool floating) {
+        viewport_ = viewport;
+        opacity_ = qBound(30, opacity, 100);
+        floating_ = floating;
+        update();
+    }
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        if (!floating_ || !viewport_ || !isAncestorOf(viewport_)) {
+            QWidget::paintEvent(event);
+            return;
+        }
+        const QRect listRect(viewport_->mapTo(this, QPoint(0, 0)), viewport_->size());
+        QPainter painter(this);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.setClipRegion(event->region());
+        QColor surface = palette().color(QPalette::Window);
+        surface.setAlpha(255);
+        painter.save();
+        painter.setClipRegion(QRegion(rect()).subtracted(QRegion(listRect)), Qt::IntersectClip);
+        painter.fillRect(rect(), surface);
+        painter.restore();
+        QColor base = viewport_->palette().color(QPalette::Base);
+        base.setAlpha(qRound(255.0 * opacity_ / 100.0));
+        painter.fillRect(listRect, base);
+    }
+private:
+    QPointer<QWidget> viewport_;
+    int opacity_ = 100;
+    bool floating_ = false;
+};
 
 class ItemDelegate : public QStyledItemDelegate {
 public:
@@ -422,10 +461,12 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
     connect(watchTimer_, &QTimer::timeout, this, [this]() { scanWatchFolder(); });
 }
 
-void PlaylistDock::frontendLoaded() {
+void PlaylistDock::setupFloatingAppearance() {
     // OBS retains ownership of the dock and its registration. Customize only
     // the floating title bar; restore OBS's original bar when docked.
     if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
+        // Set before OBS restores its saved floating state / creates the native window.
+        dock->setAttribute(Qt::WA_TranslucentBackground, true);
         const QPointer<QWidget> original(dock->titleBarWidget());
         auto* bar = new QWidget(dock);
         bar->setObjectName("pldFloatingTitle");
@@ -454,7 +495,7 @@ void PlaylistDock::frontendLoaded() {
         opacity->setFixedSize(56, 18);
         opacity->setValue(settings_.floatingOpacity);
         opacity->setToolTip(QString::number(opacity->value()) + QStringLiteral("%"));
-        opacity->setAccessibleName(QStringLiteral("Window opacity"));
+        opacity->setAccessibleName(QStringLiteral("Playlist background opacity"));
         row->addWidget(opacity);
         auto* close = new QPushButton(QStringLiteral("\u00d7"), bar);
         close->setFixedSize(22, 22);
@@ -466,12 +507,11 @@ void PlaylistDock::frontendLoaded() {
         connect(dock, &QDockWidget::featuresChanged, close, [close](QDockWidget::DockWidgetFeatures features) {
             close->setVisible(features.testFlag(QDockWidget::DockWidgetClosable));
         });
-        connect(opacity, &QSlider::valueChanged, this, [this, dock, opacity](int value) {
+        connect(opacity, &QSlider::valueChanged, this, [this, opacity](int value) {
             if (obsShutdown_) return;
             settings_.floatingOpacity = value;
             opacity->setToolTip(QString::number(value) + QStringLiteral("%"));
-            if (dock->isFloating() && dock->isWindow())
-                dock->setWindowOpacity(value / 100.0);
+            applyPlaylistBackground();
             if (!opacity->isSliderDown()) saveSettings();
         });
         connect(opacity, &QSlider::sliderReleased, this, [this]() {
@@ -482,17 +522,40 @@ void PlaylistDock::frontendLoaded() {
             if (obsShutdown_) return;
             if (dock->isFloating() && dock->isWindow()) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
-                dock->setWindowOpacity(settings_.floatingOpacity / 100.0);
             } else {
-                dock->setWindowOpacity(1.0);
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
             }
+            applyPlaylistBackground();
         };
         connect(dock, &QDockWidget::topLevelChanged, this, [this, sync](bool) {
             QTimer::singleShot(0, this, sync);
         });
         sync();
     }
+}
+
+void PlaylistDock::applyPlaylistBackground() {
+    if (!content_ || !list_) return;
+    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    const bool floating = dock && dock->isFloating() && dock->isWindow();
+    auto* root = static_cast<PlaylistAlphaRoot*>(content_);
+    auto* viewport = list_->viewport();
+    // Only the viewport background is transparent: no opacity effect is
+    // applied to the list widget or to the dock window itself.
+    if (floating) {
+        list_->setStyleSheet(QStringLiteral("#pldList { background:transparent; }"));
+        viewport->setAutoFillBackground(false);
+        viewport->setAttribute(Qt::WA_OpaquePaintEvent, false);
+        list_->setAttribute(Qt::WA_OpaquePaintEvent, false);
+    } else {
+        list_->setStyleSheet(QString());
+        viewport->setAutoFillBackground(true);
+    }
+    root->setListBackground(viewport, settings_.floatingOpacity, floating);
+    viewport->update();
+}
+
+void PlaylistDock::frontendLoaded() {
     refreshSources();
     loadLibrary();
     // The bound media source persists its previous file across OBS restarts; if
@@ -604,6 +667,7 @@ void PlaylistDock::retintIcons() {
 
 void PlaylistDock::applyTheme() {
     if (content_) content_->setStyleSheet(pld::style::sheet(palette()));
+    applyPlaylistBackground();
     retintIcons();
     rebuildList(); // missing/current colours are palette-derived too
     updateNowPlaying();
@@ -642,7 +706,7 @@ void PlaylistDock::hideEvent(QHideEvent* event) {
 
 void PlaylistDock::buildUi() {
     iconButtons_.clear();
-    auto* root = new QWidget(this);
+    auto* root = new PlaylistAlphaRoot(this);
     root->setObjectName("pldRoot");
     auto* col = new QVBoxLayout(root);
     col->setContentsMargins(4, 4, 4, 4);
@@ -982,6 +1046,7 @@ void PlaylistDock::buildUi() {
     outer->addWidget(root);
     content_ = root;
     root->setStyleSheet(pld::style::sheet(palette()));
+    applyPlaylistBackground();
 
     connect(settingsBtn, &QPushButton::clicked, this, &PlaylistDock::onOpenSettings);
     connect(libMenuBtn, &QPushButton::clicked, this, &PlaylistDock::onPlaylistMenu);
