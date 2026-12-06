@@ -25,6 +25,8 @@
 #include <QColor>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QApplication>
+#include <QScreen>
 #include <QItemSelection>
 #include <QProcess>
 #include <QComboBox>
@@ -171,7 +173,6 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override {
         QSlider::paintEvent(event);
-        if (chapterMarkers_.isEmpty()) return;
         QStyleOptionSlider opt;
         initStyleOption(&opt);
         const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
@@ -183,9 +184,12 @@ protected:
             painter.setPen(QPen(marker.second ? QColor(255, 183, 77) : palette().color(QPalette::Text), 2, Qt::SolidLine, Qt::FlatCap));
             const int x = groove.left() + handle.width() / 2 +
                 QStyle::sliderPositionFromValue(minimum(), maximum(), marker.first, span, opt.upsideDown);
-            if (marker.first > 0 && marker.first < 1000 && qAbs(x - handle.center().x()) > 2)
+            if (marker.first > 0 && marker.first < 1000)
                 painter.drawLine(x, groove.center().y() - 3, x, groove.center().y() + 4);
         }
+        // Preserve the existing handle geometry and hit mapping, paint only its visible center.
+        const int x = groove.left() + handle.width() / 2 + QStyle::sliderPositionFromValue(minimum(), maximum(), sliderPosition(), span, opt.upsideDown);
+        painter.fillRect(QRect(x - 1, groove.center().y() - 8, 2, 18), QColor(255,255,255));
     }
     bool event(QEvent* event) override {
         if (dragging_ && (event->type() == QEvent::UngrabMouse ||
@@ -854,6 +858,56 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // Limit magnetic alignment to interactive floating-dock moves/resizes.
+    if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
+        (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
+        (QApplication::mouseButtons() & Qt::LeftButton)) {
+        auto* dock = qobject_cast<QDockWidget*>(watched);
+        if (dock && dock->isFloating() && dock->isWindow() && dock->isVisible()) {
+            const QRect f = dock->frameGeometry();
+            const QPoint cursor = QCursor::pos();
+            const bool resizing = event->type() == QEvent::Resize;
+            QList<QRect> targets;
+            if (auto* screen = QGuiApplication::screenAt(cursor)) targets.append(screen->availableGeometry());
+            for (auto* w : QApplication::topLevelWidgets()) {
+                if (targets.size() >= 64) break;
+                if (w != dock && w->isVisible() && !w->isMinimized() &&
+                    (w->windowType() == Qt::Window || w->windowType() == Qt::Tool) &&
+                    !dock->isAncestorOf(w)) targets.append(w->frameGeometry());
+            }
+            constexpr int distance = 10;
+            int dx = 0, dy = 0, bestX = distance+1, bestY = distance+1;
+            const bool left = qAbs(cursor.x()-f.left()) <= 20;
+            const bool right = qAbs(cursor.x()-f.right()) <= 20;
+            const bool top = qAbs(cursor.y()-f.top()) <= 20;
+            const bool bottom = qAbs(cursor.y()-f.bottom()) <= 20;
+            for (const QRect& t : targets) {
+                if (f.bottom() >= t.top()-distance && f.top() <= t.bottom()+distance) {
+                    for (int a : {f.left(), f.right()+1}) {
+                        if (resizing && !((a==f.left() && left)||(a==f.right()+1 && right))) continue;
+                        for (int b : {t.left(),t.right()+1}) if (qAbs(b-a)<bestX) { bestX=qAbs(b-a); dx=b-a; }
+                    }
+                }
+                if (f.right() >= t.left()-distance && f.left() <= t.right()+distance) {
+                    for (int a : {f.top(),f.bottom()+1}) {
+                        if (resizing && !((a==f.top() && top)||(a==f.bottom()+1 && bottom))) continue;
+                        for (int b : {t.top(),t.bottom()+1}) if (qAbs(b-a)<bestY) { bestY=qAbs(b-a); dy=b-a; }
+                    }
+                }
+            }
+            if (dx || dy) {
+                snappingDock_ = true;
+                if (!resizing) dock->move(dock->pos()+QPoint(dx,dy));
+                else {
+                    QRect g = dock->geometry();
+                    if (left && !right) g.setLeft(g.left()+dx); else if (right) g.setRight(g.right()+dx);
+                    if (top && !bottom) g.setTop(g.top()+dy); else if (bottom) g.setBottom(g.bottom()+dy);
+                    if (g.width() >= dock->minimumWidth() && g.height() >= dock->minimumHeight() && g.width() <= dock->maximumWidth() && g.height() <= dock->maximumHeight()) dock->setGeometry(g);
+                }
+                snappingDock_ = false;
+            }
+        }
+    }
     // The translucent dock can expose the desktop in the pixels between its
     // custom title and content widgets. Paint only that uncovered region;
     // never paint underneath the list viewport or intercept input events.
