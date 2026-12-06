@@ -280,7 +280,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QSize s = QStyledItemDelegate::sizeHint(option, index);
         const QFont rowFont = font_;
-        s.setHeight(std::max(21, QFontMetrics(rowFont).height() + 2));
+        s.setHeight(std::max(22, QFontMetrics(rowFont).height() + 3));
         // The row is drawn to fit whatever width the list has - the title is
         // elided, the duration kept - so it never asks for more. Reporting the
         // width of the full title is what made a long one hold the dock open.
