@@ -71,6 +71,7 @@ DeckSettings SettingsStore::loadSettings() const {
     if (out.playlistFont.isEmpty()) out.playlistFont = QStringLiteral("Segoe UI Symbol");
     out.playlistFontSize = qBound(8, o.value("playlistFontSize").toInt(10), 24);
     out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
+    out.chapterMarkersEnabled = o.value("chapterMarkersEnabled").toBool(false);
     out.seekPreviewEnabled = o.value("seekPreviewEnabled").toBool(false);
     const int previewWidth = o.value("seekPreviewWidth").toInt(320);
     out.seekPreviewWidth = (previewWidth == 240 || previewWidth == 400) ? previewWidth : 320;
@@ -100,6 +101,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["playlistFont"] = settings.playlistFont;
     o["playlistFontSize"] = settings.playlistFontSize;
     o["floatingOpacity"] = qBound(30, settings.floatingOpacity, 100);
+    o["chapterMarkersEnabled"] = settings.chapterMarkersEnabled;
     o["seekPreviewEnabled"] = settings.seekPreviewEnabled;
     o["seekPreviewWidth"] = settings.seekPreviewWidth;
     o["seekPreviewDelayMs"] = settings.seekPreviewDelayMs;
