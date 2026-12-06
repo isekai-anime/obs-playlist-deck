@@ -32,6 +32,7 @@ signals:
 
 protected:
     bool viewportEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions supportedActions) override;
@@ -49,6 +50,8 @@ private:
     QString placeholderTitle_;
     QString placeholderHint_;
     bool dropActive_ = false;
+    QTimer dragScrollTimer_;
+    bool ownDrag_ = false;
     QTimer selectedHoverTimer_;
     QPersistentModelIndex selectedHoverIndex_;
 };
