@@ -2093,7 +2093,19 @@ void PlaylistDock::onAddFolder() {
     addPaths(mediaFilesIn(dir, /*recursive=*/true));
 }
 
-void PlaylistDock::onFilesDropped(const QStringList& paths, int destination) { addPaths(paths, true, destination); }
+void PlaylistDock::onFilesDropped(const QStringList& paths, int destination) {
+    // Explorer may supply a multi-file drop in selection/lexical order.
+    // Sort only the incoming batch, using the same natural filename order
+    // as the existing Sort Items menu; preserve the drop boundary.
+    QStringList ordered = paths;
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(ordered.begin(), ordered.end(), [&collator](const QString& a, const QString& b) {
+        return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName()) < 0;
+    });
+    addPaths(ordered, true, destination);
+}
 
 void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     if (rows.isEmpty()) return;
