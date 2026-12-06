@@ -66,6 +66,9 @@ public:
     PlaybackResult play(int index);
     PlaybackResult next();
     PlaybackResult prev();
+    bool queueNext(int index);
+    void cancelQueuedNext() { queuedNextPath_.clear(); }
+
 
     // The bound source reported that a clip started playing.
     //
@@ -129,6 +132,8 @@ private:
     ShuffleQueue shuffle_;
     bool pendingStage_ = false;
     int pendingStageRow_ = -1;
+    std::string queuedNextPath_;
+    int queuedNextIndex() const;
     // What the staged row held when it was queued. A row number is only an
     // address; after a reorder or a removal it names a different clip.
     std::string pendingStagePath_;
