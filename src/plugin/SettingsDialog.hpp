@@ -44,7 +44,6 @@ public:
 
     DeckSettings result() const;
     int selectedTab() const;
-    bool offlineSkipRequested() const;
 
 signals:
     void playlistFontPreview(const QString& family, int size);
