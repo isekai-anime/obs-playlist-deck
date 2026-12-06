@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 714abc117a4afd9b7d106cb2d3baf93dcbd28b4a
+          ref: d523f90e0e544fc031094d268baa81f469482b7a
           persist-credentials: false
 
       # Qt and the prebuilt deps are OBS's own, for OBS_VERSION: the obs-deps
