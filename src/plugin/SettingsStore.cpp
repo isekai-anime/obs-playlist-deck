@@ -73,6 +73,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
     out.settingsTab = qBound(0, o.value("settingsTab").toInt(0), 3);
     out.chapterMarkersEnabled = o.value("chapterMarkersEnabled").toBool(false);
+    out.chapterAutoSkip = o.value("chapterAutoSkip").toBool(false);
     out.chapterSkipWords = o.value("chapterSkipWords").toString(out.chapterSkipWords).left(1024);
     out.seekPreviewEnabled = o.value("seekPreviewEnabled").toBool(false);
     const int previewWidth = o.value("seekPreviewWidth").toInt(320);
@@ -105,6 +106,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["floatingOpacity"] = qBound(30, settings.floatingOpacity, 100);
     o["settingsTab"] = qBound(0, settings.settingsTab, 3);
     o["chapterMarkersEnabled"] = settings.chapterMarkersEnabled;
+    o["chapterAutoSkip"] = settings.chapterAutoSkip;
     o["chapterSkipWords"] = settings.chapterSkipWords.left(1024);
     o["seekPreviewEnabled"] = settings.seekPreviewEnabled;
     o["seekPreviewWidth"] = settings.seekPreviewWidth;
