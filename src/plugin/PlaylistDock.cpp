@@ -1275,7 +1275,7 @@ void PlaylistDock::updateSelectedTotals() {
         if (ms < 0) unknown = true;
         else duration += ms;
     }
-    if (count == 0) {
+    if (count < 2) {
         selectedTotalsLabel_->clear();
         return;
     }
