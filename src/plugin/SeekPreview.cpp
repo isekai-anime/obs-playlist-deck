@@ -353,6 +353,9 @@ void SeekPreview::clearChapters() {
     chapterPoll_.stop();
     chapterDecode_.reset();
     chapterTarget_ = {};
+    cachedFrame_.clear();
+    cachedTarget_ = {};
+    cachedMs_ = -1;
     chapterAttempts_ = 0;
     chapterAttemptClock_.invalidate();
     chapters_.clear();
@@ -497,13 +500,16 @@ void SeekPreview::hoverAt(const QPoint& point) {
     debounce_.stop();
     stopDecode();
     request_ = {};
-    if (popup_ && popup_->isVisible()) positionPopup();
+    if (popup_ && popup_->isVisible()) {
+        if (cachedTarget_.path != readTarget_().path) popup_->hide();
+        else positionPopup();
+    }
     debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
 }
 void SeekPreview::startRequest() {
     if (!enabled_ || !hovering_ || !slider_ || !slider_->isVisible() ||
         !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
-    if (chapterDecode_) return;
+    if (chapterDecode_) { debounce_.start(kWallMs); return; }
     const Target wanted = readTarget_();
     if (wanted.path.isEmpty() || wanted.durationMs <= 0) { cancel(); return; }
     const qint64 wantedMs = wanted.durationMs / 1000 * value_ + (wanted.durationMs % 1000) * value_ / 1000;
