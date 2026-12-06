@@ -2567,6 +2567,14 @@ void PlaylistDock::onImportFromSource() {
 
 void PlaylistDock::setStatus(const QString& msg, StatusKind kind) {
     if (!status_) return;
+    // Keep the compact toolbar quiet during ordinary operations.
+    // A normal result replaces any previous status, but draws no text.
+    if (kind == StatusKind::Info || kind == StatusKind::Success) {
+        if (statusTimer_) statusTimer_->stop();
+        status_->clear();
+        status_->hide();
+        return;
+    }
     QColor color;
     switch (kind) {
     case StatusKind::Error:
