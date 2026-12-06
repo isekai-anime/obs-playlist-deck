@@ -107,7 +107,7 @@ struct SeekPreview::Decode {
         TerminateJobObject(static_cast<HANDLE>(context), 1);
     }
     QElapsedTimer elapsed;
-    bool start(const QString& input, qint64 ms, int w, int h, bool chapters = false) {
+    bool start(const QString& input, qint64 ms, int w, int h, bool chapters = false, bool fast = false) {
         chapterMode = chapters;
         if (!enoughMemory() || (!chapters && ((w != 240 && w != 320 && w != 400) || h != w * 9 / 16)))
             return false;
@@ -185,8 +185,8 @@ struct SeekPreview::Decode {
             return false;
 
         const QString filter = QStringLiteral("scale=%1:%2:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=rgb24,pad=%1:%2:(ow-iw)/2:(oh-ih)/2:black").arg(w).arg(h);
-        const QString command = chapters ? QStringLiteral("\"%1\" -v error -max_alloc 16777216 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2 -nofind_stream_info -probesize 1048576 -show_chapters -show_entries chapter=start,end,time_base:chapter_tags=title -of json -i \"%2\"").arg(exe, path) : QStringLiteral("\"C:\\yt-dlp\\ffmpeg.exe\" -nostdin -hide_banner -loglevel error -nostats -max_alloc 67108864 -filter_threads 1 -filter_complex_threads 1 -hwaccel none -threads 1 -max_pixels 8294400 -probesize 5000000 -analyzeduration 2000000 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,flv -ss %1 -i \"%2\" -map 0:v:0 -an -sn -dn -frames:v 1 -vf \"%3\" -threads 1 -c:v rawvideo -pix_fmt rgb24 -f rawvideo pipe:1")
-            .arg(QString::number(ms / 1000.0, 'f', 3), path, filter);
+        const QString command = chapters ? QStringLiteral("\"%1\" -v error -max_alloc 16777216 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2 -nofind_stream_info -probesize 1048576 -show_chapters -show_entries chapter=start,end,time_base:chapter_tags=title -of json -i \"%2\"").arg(exe, path) : QStringLiteral("\"C:\\yt-dlp\\ffmpeg.exe\" -nostdin -hide_banner -loglevel error -nostats -max_alloc 67108864 -filter_threads 1 -filter_complex_threads 1 -hwaccel none -threads 1 -max_pixels 8294400 -probesize 5000000 -analyzeduration 2000000 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,flv -ss %1 %4 -i \"%2\" -map 0:v:0 -an -sn -dn -frames:v 1 -vf \"%3\" -threads 1 -c:v rawvideo -pix_fmt rgb24 -f rawvideo pipe:1")
+            .arg(QString::number(ms / 1000.0, 'f', 3), path, filter, fast ? QStringLiteral("-noaccurate_seek") : QStringLiteral("-accurate_seek"));
         std::wstring cmd = command.toStdWString();
         const std::wstring app = exe.toStdWString();
         PROCESS_INFORMATION pi{};
@@ -242,7 +242,7 @@ struct SeekPreview::Decode {
             ? Result::Ready : Result::Failed;
     }
 #else
-    bool start(const QString&, qint64, int, int, bool = false) { return false; }
+    bool start(const QString&, qint64, int, int, bool = false, bool = false) { return false; }
     Result poll() { return Result::Failed; }
 #endif
 };
@@ -288,6 +288,7 @@ void SeekPreview::cancel() {
     stopDecode();
     if (popup_) popup_->hide();
     hovering_ = activated_ = false;
+    movement_.invalidate();
     value_ = -1;
     request_ = {};
 }
@@ -503,6 +504,7 @@ void SeekPreview::hoverAt(const QPoint& point) {
         if (popup_ && popup_->isVisible()) positionPopup();
         return;
     }
+    if (hovering_) movement_.restart();
     hovering_ = true;
     value_ = v;
     // Keep an in-flight frame request alive. Only the newest desired value is queued.
@@ -536,9 +538,10 @@ void SeekPreview::startRequest() {
     const qint64 duration = request_.durationMs;
     requestedMs_ = duration / 1000 * value_ + (duration % 1000) * value_ / 1000;
     const qint64 decodeMs = qMin(requestedMs_, qMax(qint64(0), duration - 50));
+    fastRequest_ = movement_.isValid() && movement_.elapsed() < 180;
     lastLaunch_.start();
     decode_ = std::make_unique<Decode>();
-    if (!decode_->start(request_.path, decodeMs, width_, width_ * 9 / 16)) {
+    if (!decode_->start(request_.path, decodeMs, width_, width_ * 9 / 16, false, fastRequest_)) {
         stopDecode(); // no automatic retry, even on a slow/corrupt file
         return;
     }
@@ -554,8 +557,10 @@ void SeekPreview::pollDecode() {
     if (!sameTarget()) { cancel(); return; }
     if (result == Decode::Result::Ready) {
         if (cachedTarget_.path != request_.path || cachedTarget_.durationMs != request_.durationMs || cachedWidth_ != width_) frameCache_.clear();
-        if (frameCache_.size() >= 8) frameCache_.removeFirst();
-        frameCache_.append(CachedImage{requestedMs_, frame});
+        if (!fastRequest_) {
+            if (frameCache_.size() >= 8) frameCache_.removeFirst();
+            frameCache_.append(CachedImage{requestedMs_, frame});
+        }
         cachedFrame_ = frame;
         cachedTarget_ = request_;
         cachedMs_ = requestedMs_;
@@ -565,6 +570,7 @@ void SeekPreview::pollDecode() {
     }
     const qint64 latest = request_.durationMs / 1000 * value_ + (request_.durationMs % 1000) * value_ / 1000;
     if (latest != requestedMs_) debounce_.start(kMoveDelayMs);
+    else if (fastRequest_ && result == Decode::Result::Ready) debounce_.start(180);
 }
 void SeekPreview::showFrame(const QByteArray& bytes) {
     const int h = width_ * 9 / 16;

@@ -71,6 +71,8 @@ private:
     QTimer debounce_;
     QTimer poll_;
     QElapsedTimer lastLaunch_;
+    QElapsedTimer movement_;
+    bool fastRequest_ = false;
     std::unique_ptr<Decode> decode_;
     Target request_;
     qint64 requestedMs_ = 0;

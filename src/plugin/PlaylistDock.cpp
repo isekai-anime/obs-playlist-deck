@@ -942,7 +942,7 @@ bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
                 const int d=to-from;
                 const bool locked=side==oldSide && to==oldEdge;
                 if (qAbs(d)>(locked?release:acquire)) return;
-                const int score=(locked?0:100)+(adjacent?0:20)+qAbs(d);
+                const int score=(locked?0:100)+qAbs(d)*2+(adjacent?0:1);
                 if(score<c.score) c=Choice{d,side,to,score};
             };
             for(const auto& target:targets) {
