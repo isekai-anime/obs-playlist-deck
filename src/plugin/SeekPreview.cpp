@@ -301,7 +301,8 @@ void SeekPreview::configureChapters(bool enabled, ChapterMarkers markers) {
     chapterEnabled_ = enabled;
     clearChapters();
 }
-void SeekPreview::setChapterSkipWords(const QString& words) {
+void SeekPreview::setChapterSkipWords(const QString& words, bool partial) {
+    partialMatch_ = partial;
     skipWords_ = words.left(1024).split(QLatin1Char(','), Qt::SkipEmptyParts);
     for (auto& word : skipWords_) word = word.trimmed();
     skipWords_.removeAll(QString());
@@ -323,7 +324,7 @@ QString SeekPreview::chapterText(qint64 ms, bool range) const {
 }
 bool SeekPreview::skipCandidate(const QString& title) const {
     for (const auto& word : skipWords_)
-        if (title.trimmed().compare(word, Qt::CaseInsensitive) == 0) return true;
+        if (partialMatch_ ? title.trimmed().contains(word, Qt::CaseInsensitive) : title.trimmed().compare(word, Qt::CaseInsensitive) == 0) return true;
     return false;
 }
 void SeekPreview::configureAutoSkip(bool enabled) {
@@ -340,9 +341,13 @@ qint64 SeekPreview::takeAutoSkip(qint64 positionMs, bool permitted) {
         const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
         if (positionMs < start || positionMs >= end || !skipCandidate(ch.title) || attemptedChapters_.contains(i)) continue;
         attemptedChapters_.append(i);
-        const qint64 target = static_cast<qint64>(std::ceil(end));
-        // Preserve the tested seek path; tail handling needs a separate EOF test.
-        if (target <= positionMs || target >= t.durationMs - 1000) return -1;
+        qint64 target = static_cast<qint64>(std::ceil(end));
+        // For a true terminal chapter, seek near EOF and let the real OBS end
+        // signal drive the existing end-mode state machine. Never synthesize an end.
+        if (i == chapters_.size() - 1 && target >= t.durationMs - 1)
+            target = qMax(qint64(0), t.durationMs - 100);
+        else if (target >= t.durationMs - 1000) return -1;
+        if (target <= positionMs) return -1;
         skipCooldown_.start();
         return target;
     }
@@ -497,18 +502,18 @@ void SeekPreview::hoverAt(const QPoint& point) {
     }
     hovering_ = true;
     value_ = v;
-    debounce_.stop();
-    stopDecode();
-    request_ = {};
+    // Keep an in-flight frame request alive. Only the newest desired value is queued.
+    if (decode_) { if (popup_ && popup_->isVisible()) positionPopup(); return; }
     if (popup_ && popup_->isVisible()) {
         if (cachedTarget_.path != readTarget_().path) popup_->hide();
         else positionPopup();
     }
-    debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
+    if (!debounce_.isActive()) debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
 }
 void SeekPreview::startRequest() {
     if (!enabled_ || !hovering_ || !slider_ || !slider_->isVisible() ||
         !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
+    if (decode_) return;
     if (chapterDecode_) { debounce_.start(kWallMs); return; }
     const Target wanted = readTarget_();
     if (wanted.path.isEmpty() || wanted.durationMs <= 0) { cancel(); return; }
@@ -540,13 +545,17 @@ void SeekPreview::pollDecode() {
     if (result == Decode::Result::Pending) return;
     const QByteArray frame = result == Decode::Result::Ready ? decode_->bytes : QByteArray{};
     stopDecode();
-    if (result != Decode::Result::Ready || !sameTarget()) return;
-    cachedFrame_ = frame;
-    cachedTarget_ = request_;
-    cachedMs_ = requestedMs_;
-    cachedWidth_ = width_;
-    activated_ = true;
-    showFrame(frame);
+    if (!sameTarget()) { cancel(); return; }
+    if (result == Decode::Result::Ready) {
+        cachedFrame_ = frame;
+        cachedTarget_ = request_;
+        cachedMs_ = requestedMs_;
+        cachedWidth_ = width_;
+        activated_ = true;
+        showFrame(frame);
+    }
+    const qint64 latest = request_.durationMs / 1000 * value_ + (request_.durationMs % 1000) * value_ / 1000;
+    if (latest != requestedMs_) debounce_.start(kMoveDelayMs);
 }
 void SeekPreview::showFrame(const QByteArray& bytes) {
     const int h = width_ * 9 / 16;
