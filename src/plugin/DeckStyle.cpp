@@ -48,10 +48,10 @@ QString sheet(const QPalette& pal) {
     background: %1;
 }
 #pldSeek::handle:horizontal {
-    width: 10px;
+    width: 4px;
     height: 10px;
     margin: -4px 0;
-    border-radius: 5px;
+    border-radius: 1px;
     background: #ededed;
 }
 #pldSeek:focus { outline: none; }
