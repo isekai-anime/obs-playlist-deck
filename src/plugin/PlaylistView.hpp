@@ -50,6 +50,8 @@ private:
     QString placeholderTitle_;
     QString placeholderHint_;
     bool dropActive_ = false;
+    void finishInternalDrag(bool commit, const QPoint& pos = {});
+    QList<QPersistentModelIndex> draggedIndexes_;
     QTimer dragScrollTimer_;
     bool ownDrag_ = false;
     QTimer selectedHoverTimer_;
