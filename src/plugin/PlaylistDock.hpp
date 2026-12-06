@@ -197,6 +197,7 @@ private:
     void buildUi();
     void rebuildList();
     void applyFilter();
+    void moveSearch(int direction);
     void updateNowPlaying();
     void updateTotals();
     void updateSelectedTotals();
@@ -318,6 +319,8 @@ private:
     PlaylistView* list_ = nullptr;
     QLineEdit* filterEdit_ = nullptr;
     QLabel* filterCount_ = nullptr;
+    QVector<int> searchMatches_;
+    int searchRow_ = -1;
     QComboBox* endCombo_ = nullptr;
     QFrame* card_ = nullptr;
     QLabel* nowTitle_ = nullptr;

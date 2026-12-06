@@ -66,6 +66,8 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
+#include <QTextLayout>
+#include <QTextCharFormat>
 #include <QSvgRenderer>
 #include <QTimer>
 #include <QUrl>
@@ -229,8 +231,11 @@ class ItemDelegate : public QStyledItemDelegate {
 public:
     ItemDelegate(const QFont& font, QObject* parent) : QStyledItemDelegate(parent), font_(font) {}
     void setPlaylistFont(const QFont& font) { font_ = font; }
+    void setSearch(const QString& query, int row) { search_ = query; searchRow_ = row; }
 private:
     QFont font_;
+    QString search_;
+    int searchRow_ = -1;
 public:
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
@@ -292,9 +297,37 @@ public:
         // Title: preserve the beginning, never hide the middle.
         const int titleLeft = numRect.right() + 5;
         QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 3), r.height());
-        painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
-                          fm.elidedText(index.data(Qt::DisplayRole).toString(),
-                                                    Qt::ElideRight, titleRect.width()));
+        const QString title = index.data(Qt::DisplayRole).toString();
+        const QString shown = fm.elidedText(title, Qt::ElideRight, titleRect.width());
+        if (search_.isEmpty() || !title.contains(search_, Qt::CaseInsensitive)) {
+            painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, shown);
+        } else {
+            painter->save();
+            painter->setClipRect(titleRect, Qt::IntersectClip);
+            // Keep selection/playback ink intact; only matching text gets a highlight.
+            // If the match is beyond the ellipsis, show a small row marker instead.
+            QTextLayout layout(shown, digits);
+            QList<QTextLayout::FormatRange> formats;
+            for (qsizetype pos = 0; (pos = shown.indexOf(search_, pos, Qt::CaseInsensitive)) >= 0;
+                 pos += search_.size()) {
+                QTextLayout::FormatRange range;
+                range.start = static_cast<int>(pos);
+                range.length = static_cast<int>(search_.size());
+                range.format.setBackground(index.row() == searchRow_ ? QColor("#d6be67") : QColor("#8c783e"));
+                range.format.setForeground(QColor("#171717"));
+                formats.append(range);
+            }
+            layout.setFormats(formats);
+            layout.beginLayout();
+            auto line = layout.createLine();
+            if (line.isValid()) line.setLineWidth(titleRect.width());
+            layout.endLayout();
+            layout.draw(painter, QPointF(titleRect.left(), titleRect.top() + (titleRect.height() - fm.height()) / 2.0));
+            if (formats.isEmpty() || index.row() == searchRow_)
+                painter->fillRect(QRect(titleRect.left(), titleRect.bottom() - 1, std::min(12, titleRect.width()), 2),
+                                  QColor("#d6be67"));
+            painter->restore();
+        }
         painter->restore();
     }
 };
@@ -598,9 +631,13 @@ void PlaylistDock::buildUi() {
     sourceCombo_->setMinimumHeight(kButtonPx);
     sourceCombo_->setAccessibleName(T("Section.MediaSource"));
     auto* refreshBtn = mk(":/icons/refresh.svg", T("Btn.Refresh"), T("Tip.Refresh"));
-    libRow->setStretchFactor(playlistCombo_, 3);
-    sourceCombo_->setMinimumContentsLength(4);
-    srcRow->addWidget(sourceCombo_, 2);
+    libRow->setStretchFactor(playlistCombo_, 1);
+    srcRow->addWidget(sourceCombo_, 1);
+    for (auto* combo : {playlistCombo_, sourceCombo_}) {
+        combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        combo->setMinimumWidth(64);
+        combo->view()->setTextElideMode(Qt::ElideNone);
+    }
     srcRow->addWidget(refreshBtn);
     col->addLayout(srcRow);
 
@@ -693,11 +730,25 @@ void PlaylistDock::buildUi() {
     filterEdit_->setClearButtonEnabled(true);
     filterEdit_->setPlaceholderText(T("Filter.Placeholder"));
     filterEdit_->setAccessibleName(T("Filter.Placeholder"));
+    filterEdit_->setMaxLength(512);
+    searchRow_ = -1;
     filterEdit_->addAction(tintedIcon(":/icons/search.svg"), QLineEdit::LeadingPosition);
     filterCount_ = new QLabel();
     filterCount_->setAccessibleName(T("Filter.Matches.Name"));
     filterRow->addWidget(filterEdit_, 1);
     filterRow->addWidget(filterCount_);
+    auto* searchPrev = mk(":/icons/chevron-up.svg", T("Btn.Prev"), T("Btn.Prev"));
+    auto* searchNext = mk(":/icons/chevron-down.svg", T("Btn.Next"), T("Btn.Next"));
+    filterRow->addWidget(searchPrev);
+    filterRow->addWidget(searchNext);
+    connect(searchPrev, &QPushButton::clicked, root, [this]() { moveSearch(-1); });
+    connect(searchNext, &QPushButton::clicked, root, [this]() { moveSearch(1); });
+    auto* searchForward = new QShortcut(QKeySequence(Qt::Key_Return), filterPanel);
+    searchForward->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(searchForward, &QShortcut::activated, root, [this]() { moveSearch(1); });
+    auto* searchBackward = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Return), filterPanel);
+    searchBackward->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(searchBackward, &QShortcut::activated, root, [this]() { moveSearch(-1); });
     col->addWidget(filterPanel);
     filterPanel->hide();
 
@@ -830,10 +881,11 @@ void PlaylistDock::buildUi() {
         filterPanel->hide();
         if (list_) list_->setFocus();
     };
-    connect(searchBtn, &QPushButton::clicked, root, [filterPanel, openSearch, closeSearch]() {
-        if (filterPanel->isVisible()) closeSearch();
+    const auto toggleSearch = [filterPanel, openSearch, closeSearch]() {
+        if (!filterPanel->isHidden()) closeSearch();
         else openSearch();
-    });
+    };
+    connect(searchBtn, &QPushButton::clicked, root, toggleSearch);
     auto* closeSearchShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), filterPanel);
     closeSearchShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(closeSearchShortcut, &QShortcut::activated, root, closeSearch);
@@ -918,7 +970,7 @@ void PlaylistDock::buildUi() {
     shortcut(QKeySequence::Redo, &PlaylistDock::onRedo);
     auto* findShortcut = new QShortcut(QKeySequence(QKeySequence::Find), root);
     findShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(findShortcut, &QShortcut::activated, root, openSearch);
+    connect(findShortcut, &QShortcut::activated, root, toggleSearch);
 
     lastTransportState_ = -1; // the button is new; whatever it showed is gone
     updatePlaylistCombo();
@@ -985,22 +1037,42 @@ std::vector<int> PlaylistDock::selectedRows() const {
 }
 
 void PlaylistDock::applyFilter() {
-    if (!list_ || !model_) return;
-    const QString f = filterEdit_ ? filterEdit_->text().trimmed() : QString();
-    int shown = 0;
-    for (int row = 0; row < model_->rowCount(); ++row) {
-        const bool match = f.isEmpty() || model_->rowAt(row).title.contains(f, Qt::CaseInsensitive);
-        list_->setRowHidden(row, !match);
-        if (match) ++shown;
+    if (!list_ || !model_ || !filterEdit_) return;
+    const QString query = filterEdit_->text().trimmed();
+    searchMatches_.clear();
+    if (!query.isEmpty()) {
+        for (int row = 0; row < model_->rowCount(); ++row)
+            if (model_->rowAt(row).title.contains(query, Qt::CaseInsensitive))
+                searchMatches_.append(row);
     }
-    if (filterCount_) {
-        // The count only means something while a filter is active.
-        filterCount_->setText(
-            f.isEmpty() ? QString() : T("Filter.Matches").arg(shown).arg(model_->rowCount()));
-    }
+    if (!searchMatches_.contains(searchRow_))
+        searchRow_ = searchMatches_.isEmpty() ? -1 : searchMatches_.first();
+    const int pos = searchMatches_.indexOf(searchRow_);
+    if (filterCount_)
+        filterCount_->setText(query.isEmpty() ? QString() :
+            T("Filter.Matches").arg(pos + 1).arg(searchMatches_.size()));
+    static_cast<ItemDelegate*>(list_->itemDelegate())->setSearch(query, searchRow_);
+    list_->viewport()->update();
 }
 
-void PlaylistDock::onFilterChanged(const QString&) { applyFilter(); }
+void PlaylistDock::moveSearch(int direction) {
+    if (searchMatches_.isEmpty() || !list_ || !model_) return;
+    const int count = static_cast<int>(searchMatches_.size());
+    int pos = static_cast<int>(searchMatches_.indexOf(searchRow_));
+    pos = (pos + direction + count) % count;
+    searchRow_ = searchMatches_.at(pos);
+    if (filterCount_) filterCount_->setText(T("Filter.Matches").arg(pos + 1).arg(count));
+    static_cast<ItemDelegate*>(list_->itemDelegate())->setSearch(filterEdit_->text().trimmed(), searchRow_);
+    list_->scrollTo(model_->index(searchRow_), QAbstractItemView::PositionAtCenter);
+    list_->viewport()->update();
+}
+
+void PlaylistDock::onFilterChanged(const QString&) {
+    searchRow_ = -1;
+    applyFilter();
+    if (searchRow_ >= 0)
+        list_->scrollTo(model_->index(searchRow_), QAbstractItemView::PositionAtCenter);
+}
 
 void PlaylistDock::updateTotals() {
     updateSelectedTotals();
@@ -1903,6 +1975,10 @@ void PlaylistDock::updatePlaylistCombo() {
         if (entry.scheduledStartMs >= 0) label += QStringLiteral(" \u23F1");
         playlistCombo_->addItem(label);
     }
+    int popupWidth = 0;
+    for (int i = 0; i < playlistCombo_->count(); ++i)
+        popupWidth = std::max(popupWidth, playlistCombo_->fontMetrics().horizontalAdvance(playlistCombo_->itemText(i)));
+    playlistCombo_->view()->setMinimumWidth(popupWidth + 48);
     playlistCombo_->setCurrentIndex(library_.activeIndex());
     playlistCombo_->blockSignals(false);
     switchingPlaylist_ = false;
@@ -2326,6 +2402,10 @@ void PlaylistDock::refreshSources() {
         sourceCombo_->addItem(name, name);
     }
     const int idx = wanted.isEmpty() ? 0 : sourceCombo_->findData(wanted);
+    int popupWidth = 0;
+    for (int i = 0; i < sourceCombo_->count(); ++i)
+        popupWidth = std::max(popupWidth, sourceCombo_->fontMetrics().horizontalAdvance(sourceCombo_->itemText(i)));
+    sourceCombo_->view()->setMinimumWidth(popupWidth + 48);
     sourceCombo_->setCurrentIndex(idx >= 0 ? idx : 0);
     sourceCombo_->blockSignals(false);
     onSourceChanged(sourceCombo_->currentIndex());
