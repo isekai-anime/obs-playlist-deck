@@ -84,6 +84,8 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <numeric>
+#include <QCollator>
 #include <cstring>
 #include <set>
 #include <utility>
@@ -739,6 +741,7 @@ void PlaylistDock::shutdown() {
 
 void PlaylistDock::releaseSource() {
     if (seekPreview_) seekPreview_->cancel();
+    engine_.cancelQueuedNext();
     engine_.cancelStage(); // a staged clip must not outlive the source it was for
     // Keep the user's choice across the collection swap so it is restored when
     // they switch back to the collection that owns this source.
@@ -2245,6 +2248,111 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     })->setEnabled(playlist_.size() > 1);
 
     menu.addSeparator();
+    // Reorder by original row identity, including duplicate paths.
+    auto applyOrder = [this](const std::vector<int>& order) {
+        const int n = playlist_.size();
+        if (order.size() != static_cast<size_t>(n)) return;
+        bool changed = false;
+        for (int i = 0; i < n; ++i) if (order[i] != i) { changed = true; break; }
+        if (!changed) return;
+        const auto selected = selectedRows();
+        const int oldCurrent = playlist_.currentIndex();
+        const int oldFocus = list_->currentIndex().row();
+        int current = -1, focus = -1;
+        std::vector<PlaylistItem> items;
+        items.reserve(n);
+        QItemSelection restored;
+        for (int i = 0; i < n; ++i) {
+            items.push_back(playlist_.items()[order[i]]);
+            if (order[i] == oldCurrent) current = i;
+            if (order[i] == oldFocus) focus = i;
+        }
+        recordUndo(T("Edit.Reorder"));
+        playlist_.setItems(std::move(items));
+        playlist_.setCurrent(current);
+        engine_.playlistChanged();
+        rebuildList();
+        if (auto* selection = list_->selectionModel()) {
+            for (int i = 0; i < n; ++i)
+                if (std::binary_search(selected.begin(), selected.end(), order[i]))
+                    restored.select(model_->index(i, 0), model_->index(i, 0));
+            selection->select(restored, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            if (focus >= 0) selection->setCurrentIndex(model_->index(focus, 0), QItemSelectionModel::NoUpdate);
+        }
+        updateNowPlaying();
+        emitPlaylistChanged("reordered");
+    };
+    auto moveItems = [this, idx, applyOrder](int where) {
+        auto selected = selectedRows();
+        if (idx >= 0 && !std::binary_search(selected.begin(), selected.end(), idx)) selected = {idx};
+        if (selected.empty()) return;
+        const int current = playlist_.currentIndex();
+        if (where == 2 && (current < 0 || std::binary_search(selected.begin(), selected.end(), current))) return;
+        std::vector<int> order;
+        order.reserve(playlist_.size());
+        if (where == 0) order.insert(order.end(), selected.begin(), selected.end());
+        for (int i = 0; i < playlist_.size(); ++i) {
+            if (std::binary_search(selected.begin(), selected.end(), i)) continue;
+            order.push_back(i);
+            if (where == 2 && i == current) order.insert(order.end(), selected.begin(), selected.end());
+        }
+        if (where == 1) order.insert(order.end(), selected.begin(), selected.end());
+        applyOrder(order);
+    };
+    if (idx >= 0) {
+        auto* nextAction = add(QString(), T("Menu.QueueNextItem"), [this, idx]() {
+            if (engine_.queueNext(idx)) updateNowPlaying();
+        });
+        nextAction->setEnabled(playlist_.currentIndex() >= 0 && idx != playlist_.currentIndex() &&
+                               (controller_.isPlaying() || controller_.isPaused()));
+        auto* moveMenu = menu.addMenu(T("Menu.MoveItems"));
+        connect(moveMenu->addAction(T("Menu.MoveFirst")), &QAction::triggered, this, [moveItems]() { moveItems(0); });
+        connect(moveMenu->addAction(T("Menu.MoveLast")), &QAction::triggered, this, [moveItems]() { moveItems(1); });
+        auto* below = moveMenu->addAction(T("Menu.MoveBelowCurrent"));
+        below->setEnabled(playlist_.currentIndex() >= 0 && idx != playlist_.currentIndex());
+        connect(below, &QAction::triggered, this, [moveItems]() { moveItems(2); });
+    }
+    auto* sortMenu = menu.addMenu(T("Menu.SortItems"));
+    sortMenu->setEnabled(playlist_.size() > 1);
+    auto sortItems = [this, applyOrder](int mode) {
+        std::vector<int> order(playlist_.size());
+        std::iota(order.begin(), order.end(), 0);
+        auto slots = selectedRows();
+        if (slots.size() < 2) slots = order;
+        auto sorted = slots;
+        const auto& items = playlist_.items();
+        if (mode == 0) std::reverse(sorted.begin(), sorted.end());
+        else if (mode == 2) std::shuffle(sorted.begin(), sorted.end(), rng_);
+        else {
+            // Compute names and directories once; never scan the filesystem.
+            std::vector<QString> keys;
+            if (mode != 3) {
+                keys.reserve(items.size());
+                for (const auto& item : items) {
+                    const QFileInfo fi(QString::fromStdString(item.path));
+                    keys.push_back(mode == 4 ? fi.path() : fi.fileName());
+                }
+            }
+            QCollator collator;
+            collator.setNumericMode(true);
+            collator.setCaseSensitivity(Qt::CaseInsensitive);
+            std::stable_sort(sorted.begin(), sorted.end(), [&](int a, int b) {
+                if (mode == 3) {
+                    const auto x = items[a].durationMs, y = items[b].durationMs;
+                    if (x < 0) return false;
+                    if (y < 0) return true;
+                    return x < y;
+                }
+                return collator.compare(keys[a], keys[b]) < 0;
+            });
+        }
+        for (size_t i = 0; i < slots.size(); ++i) order[slots[i]] = sorted[i];
+        applyOrder(order);
+    };
+    const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder"};
+    for (int i = 0; i < 5; ++i)
+        connect(sortMenu->addAction(T(sortKeys[i])), &QAction::triggered, this, [sortItems, i]() { sortItems(i); });
+    menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
     menu.exec(list_->viewport()->mapToGlobal(pos));
@@ -2266,6 +2374,7 @@ void PlaylistDock::onTogglePlayPause() {
 
 void PlaylistDock::onStop() {
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
+    engine_.cancelQueuedNext();
     controller_.stop();
     updateTransportIcons();
 }
@@ -2297,6 +2406,7 @@ void PlaylistDock::onMuteChanged(bool muted) {
 // frame, so the deck also cuts to a scene the operator nominated.
 void PlaylistDock::onPanic() {
     controller_.stop();
+    engine_.cancelQueuedNext();
     engine_.cancelStage(); // whatever was staged is not what anyone wants now
     updateTransportIcons();
 
@@ -2351,6 +2461,7 @@ void PlaylistDock::activateLibraryEntry(int index) {
     for (const auto& it : entry.items) toScan << QString::fromStdString(it.path);
     playlist_.setItems(entry.items);
     engine_.playlistChanged();
+    engine_.cancelQueuedNext();
     history_.clear(); // undo does not reach across playlists
     existsCache_.clear();
     lastScheduleFiredMs_ = -1;
