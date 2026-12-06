@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <QObject>
+#include <QPointer>
+#include <QPoint>
+#include <QString>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <functional>
+#include <memory>
+
+class QSlider;
+class QLabel;
+class QByteArray;
+
+// Hover-only frame preview. Never seeks or writes to an OBS source.
+class SeekPreview final : public QObject {
+public:
+    struct Target { QString path; qint64 durationMs = 0; };
+    using TargetReader = std::function<Target()>;
+    using ValueAt = std::function<int(int)>;
+    SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt valueAt);
+    ~SeekPreview() override;
+    void configure(bool enabled, int width, int delayMs);
+    void cancel();
+    void validateTarget();
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+private:
+    struct Decode;
+    void hoverAt(const QPoint& point);
+    void startRequest();
+    void pollDecode();
+    void stopDecode();
+    void showFrame(const QByteArray& bytes);
+    void positionPopup();
+    bool sameTarget() const;
+    QPointer<QSlider> slider_;
+    QPointer<QLabel> popup_;
+    TargetReader readTarget_;
+    ValueAt valueAt_;
+    QTimer debounce_;
+    QTimer poll_;
+    QElapsedTimer lastLaunch_;
+    std::unique_ptr<Decode> decode_;
+    Target request_;
+    qint64 requestedMs_ = 0;
+    bool enabled_ = false;
+    bool hovering_ = false;
+    bool activated_ = false;
+    int value_ = -1;
+    int anchorX_ = 0;
+    int width_ = 320;
+    int delayMs_ = 800;
+};
