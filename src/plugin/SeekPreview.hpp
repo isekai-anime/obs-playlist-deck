@@ -31,7 +31,7 @@ public:
     using ChapterMarkers = std::function<void(const QList<QPair<int, bool>>&)>;
     void configureChapters(bool enabled, ChapterMarkers markers = {});
     void clearChapters();
-    void setChapterSkipWords(const QString& words);
+    void setChapterSkipWords(const QString& words, bool partial = false);
     void configureAutoSkip(bool enabled);
     qint64 takeAutoSkip(qint64 positionMs, bool permitted);
 protected:
@@ -51,6 +51,7 @@ private:
     ValueAt valueAt_;
     QString chapterText(qint64 ms, bool range) const;
     QStringList skipWords_;
+    bool partialMatch_ = false;
     bool autoSkipEnabled_ = false;
     QElapsedTimer skipCooldown_;
     QList<int> attemptedChapters_;
