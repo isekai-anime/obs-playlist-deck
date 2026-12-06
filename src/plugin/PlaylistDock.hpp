@@ -34,6 +34,7 @@ class QTimer;
 class PlaylistModel;
 class PlaylistView;
 class UpdateChecker;
+class SeekPreview;
 
 // What the remote-control API reports. Read from the websocket thread, written
 // only from the UI thread, both under `snapshotMutex_`.
@@ -329,6 +330,7 @@ private:
     QLabel* nowMeta_ = nullptr;
     QLabel* upNext_ = nullptr;
     QSlider* seek_ = nullptr;
+    SeekPreview* seekPreview_ = nullptr; // owned by the seek slider
     QSlider* volume_ = nullptr;
     QLabel* timeLabel_ = nullptr;
     QLabel* totalsLabel_ = nullptr;
