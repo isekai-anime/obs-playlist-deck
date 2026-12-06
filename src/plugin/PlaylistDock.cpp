@@ -2203,6 +2203,47 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         selection->select(range, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
     })->setEnabled(!playlist_.empty());
     add(QString(), T("Menu.ClearItemSelection"), [this]() { list_->clearSelection(); })->setEnabled(!selectedRows().empty());
+    if (idx >= 0 && idx < playlist_.size()) {
+        add(QString(), T("Menu.SelectSameFolder"), [this, idx]() {
+            if (idx < 0 || idx >= playlist_.size()) return;
+            auto* selection = list_->selectionModel();
+            if (!selection) return;
+            const QString folder = QDir::cleanPath(QFileInfo(QString::fromStdString(playlist_.items()[idx].path)).path());
+            QItemSelection matches;
+            for (int row = 0; row < playlist_.size(); ++row) {
+                const QString other = QDir::cleanPath(QFileInfo(QString::fromStdString(playlist_.items()[row].path)).path());
+                if (other == folder) matches.select(model_->index(row, 0), model_->index(row, 0));
+            }
+            selection->select(matches, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        });
+    }
+    menu.addSeparator();
+    add(QString(), T("Menu.RemoveUnselected"), [this]() {
+        const auto selected = selectedRows();
+        if (selected.empty()) return;
+        std::vector<int> rows;
+        for (int row = 0; row < playlist_.size(); ++row)
+            if (!std::binary_search(selected.begin(), selected.end(), row)) rows.push_back(row);
+        removeRows(std::move(rows));
+    })->setEnabled(!selectedRows().empty() && selectedRows().size() < static_cast<size_t>(playlist_.size()));
+    add(QString(), T("Menu.RemoveAllItems"), [this]() {
+        std::vector<int> rows;
+        rows.reserve(playlist_.size());
+        for (int row = 0; row < playlist_.size(); ++row) rows.push_back(row);
+        removeRows(std::move(rows));
+    })->setEnabled(!playlist_.empty());
+    add(QString(), T("Menu.RemoveDuplicateItems"), [this]() {
+        std::set<std::string> seen;
+        const int current = playlist_.currentIndex();
+        if (current >= 0 && current < playlist_.size()) seen.insert(playlist_.items()[current].path);
+        std::vector<int> rows;
+        for (int row = 0; row < playlist_.size(); ++row) {
+            if (row == current) continue;
+            if (!seen.insert(playlist_.items()[row].path).second) rows.push_back(row);
+        }
+        removeRows(std::move(rows));
+    })->setEnabled(playlist_.size() > 1);
+
     menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
