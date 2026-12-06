@@ -487,6 +487,9 @@ void PlaylistDock::setupFloatingAppearance() {
     if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
         // Set before OBS restores its saved floating state / creates the native window.
         dock->setAttribute(Qt::WA_TranslucentBackground, true);
+        // Keep the alpha-capable window format, but allow normal background
+        // painting while this dock still belongs to the OBS main window.
+        dock->setAttribute(Qt::WA_NoSystemBackground, dock->isFloating() && dock->isWindow());
         dock->installEventFilter(this);
         const QPointer<QWidget> original(dock->titleBarWidget());
         const QString originalDockStyle = dock->styleSheet();
@@ -543,7 +546,9 @@ void PlaylistDock::setupFloatingAppearance() {
         bar->hide();
         const auto sync = [this, dock, bar, original, originalDockStyle]() {
             if (obsShutdown_) return;
-            if (dock->isFloating() && dock->isWindow()) {
+            const bool floating = dock->isFloating() && dock->isWindow();
+            dock->setAttribute(Qt::WA_NoSystemBackground, floating);
+            if (floating) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
                 dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; padding:0; background:transparent; } QDockWidget::title { border:0; padding:0; margin:0; background:#111111; }"));
             } else {
@@ -552,7 +557,9 @@ void PlaylistDock::setupFloatingAppearance() {
             }
             applyPlaylistBackground();
         };
-        connect(dock, &QDockWidget::topLevelChanged, this, [this, sync](bool) {
+        connect(dock, &QDockWidget::topLevelChanged, this, [this, dock, sync](bool floating) {
+            if (obsShutdown_) return;
+            dock->setAttribute(Qt::WA_NoSystemBackground, floating);
             QTimer::singleShot(0, this, sync);
         });
         sync();
