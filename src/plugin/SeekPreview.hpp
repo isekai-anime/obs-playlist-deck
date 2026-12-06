@@ -6,6 +6,8 @@
 #include <QString>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QList>
+#include <QPair>
 #include <functional>
 #include <memory>
 
@@ -24,6 +26,9 @@ public:
     void configure(bool enabled, int width, int delayMs);
     void cancel();
     void validateTarget();
+    using ChapterMarkers = std::function<void(const QList<QPair<int, QString>>&)>;
+    void configureChapters(bool enabled, ChapterMarkers markers = {});
+    void clearChapters();
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 private:
@@ -39,6 +44,15 @@ private:
     QPointer<QLabel> popup_;
     TargetReader readTarget_;
     ValueAt valueAt_;
+    void updateChapters();
+    void pollChapters();
+    ChapterMarkers chapterMarkers_;
+    struct Chapter { qint64 start, end; int num, den; QString title; };
+    QList<Chapter> chapters_;
+    QTimer chapterPoll_;
+    std::unique_ptr<Decode> chapterDecode_;
+    Target chapterTarget_;
+    bool chapterEnabled_ = false;
     QTimer debounce_;
     QTimer poll_;
     QElapsedTimer lastLaunch_;
