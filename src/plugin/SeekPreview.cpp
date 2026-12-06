@@ -87,6 +87,7 @@ QString timeText(qint64 ms) {
 struct SeekPreview::Decode {
     enum class Result { Pending, Ready, Failed };
     QByteArray bytes;
+    bool jobBusy = false;
 #ifdef Q_OS_WIN
     // Close the job first on every exit path; kernel kills all members on close.
     Handle output;
@@ -125,7 +126,8 @@ struct SeekPreview::Decode {
         HANDLE created = CreateJobObjectW(nullptr, L"Local\\PlaylistDeck.SeekPreview.v1");
         const DWORD creationError = GetLastError();
         job.reset(created);
-        if (!job || creationError == ERROR_ALREADY_EXISTS) return false;
+        jobBusy = job && creationError == ERROR_ALREADY_EXISTS;
+        if (!job || jobBusy) return false;
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
             JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY |
@@ -351,21 +353,30 @@ void SeekPreview::clearChapters() {
     chapterPoll_.stop();
     chapterDecode_.reset();
     chapterTarget_ = {};
+    chapterAttempts_ = 0;
+    chapterAttemptClock_.invalidate();
     chapters_.clear();
     if (chapterMarkers_) chapterMarkers_({});
 }
 void SeekPreview::updateChapters() {
     if ((!chapterEnabled_ && !autoSkipEnabled_) || !slider_ || (!slider_->isVisible() && !autoSkipEnabled_)) return;
     const Target t = readTarget_();
-    if (t.path == chapterTarget_.path && t.durationMs == chapterTarget_.durationMs) return;
-    clearChapters();
-    if (t.path.isEmpty() || t.durationMs <= 0) return;
-    chapterTarget_ = t; // one attempt per target, never retry automatically
+    if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) {
+        clearChapters();
+        chapterTarget_ = t;
+    }
+    if (t.path.isEmpty() || t.durationMs <= 0 || chapterDecode_ || chapterAttempts_ >= 4) return;
+    if (chapterAttemptClock_.isValid() && chapterAttemptClock_.elapsed() < 1000) return;
+    stopDecode(); // metadata takes priority over our own thumbnail child
+    ++chapterAttempts_;
+    chapterAttemptClock_.start();
     chapterDecode_ = std::make_unique<Decode>();
     if (!chapterDecode_->start(t.path, 0, 0, 0, true)) {
+        if (!chapterDecode_->jobBusy) chapterAttempts_ = 4; // never retry safety/format failures
         chapterDecode_.reset();
         return;
     }
+    chapterAttempts_ = 4; // successful launch: no automatic retry of failed child
     chapterPoll_.start();
 }
 void SeekPreview::pollChapters() {
@@ -486,12 +497,19 @@ void SeekPreview::hoverAt(const QPoint& point) {
     debounce_.stop();
     stopDecode();
     request_ = {};
-    if (popup_) popup_->hide();
+    if (popup_ && popup_->isVisible()) positionPopup();
     debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
 }
 void SeekPreview::startRequest() {
     if (!enabled_ || !hovering_ || !slider_ || !slider_->isVisible() ||
         !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
+    if (chapterDecode_) return;
+    const Target wanted = readTarget_();
+    if (wanted.path.isEmpty() || wanted.durationMs <= 0) { cancel(); return; }
+    const qint64 wantedMs = wanted.durationMs / 1000 * value_ + (wanted.durationMs % 1000) * value_ / 1000;
+    if (cachedWidth_ == width_ && cachedTarget_.path == wanted.path && cachedTarget_.durationMs == wanted.durationMs && cachedMs_ == wantedMs && !cachedFrame_.isEmpty()) {
+        request_ = wanted; requestedMs_ = wantedMs; activated_ = true; showFrame(cachedFrame_); return;
+    }
     if (lastLaunch_.isValid() && lastLaunch_.elapsed() < kMinLaunchIntervalMs) {
         debounce_.start(qMax(1, kMinLaunchIntervalMs - static_cast<int>(lastLaunch_.elapsed())));
         return;
@@ -517,6 +535,10 @@ void SeekPreview::pollDecode() {
     const QByteArray frame = result == Decode::Result::Ready ? decode_->bytes : QByteArray{};
     stopDecode();
     if (result != Decode::Result::Ready || !sameTarget()) return;
+    cachedFrame_ = frame;
+    cachedTarget_ = request_;
+    cachedMs_ = requestedMs_;
+    cachedWidth_ = width_;
     activated_ = true;
     showFrame(frame);
 }
