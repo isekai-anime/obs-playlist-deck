@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include "SettingsDialog.hpp"
 #include "DeckStyle.hpp"
 #include "DeckWidgets.hpp"
@@ -57,6 +64,18 @@ void ToggleLabel::mouseReleaseEvent(QMouseEvent* event) {
 SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     : QDialog(parent), base_(current) {
     setWindowTitle(T("Settings.Title"));
+#ifdef _WIN32
+    // Native dark caption, without replacing the dialog window frame.
+    if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
+        using SetAttr = HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+        if (auto setAttr = reinterpret_cast<SetAttr>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
+            const BOOL dark = TRUE;
+            const HWND hwnd = reinterpret_cast<HWND>(winId());
+            if (FAILED(setAttr(hwnd, 20, &dark, sizeof(dark)))) setAttr(hwnd, 19, &dark, sizeof(dark));
+        }
+        FreeLibrary(dwm);
+    }
+#endif
     setSizeGripEnabled(true);
     setMinimumSize(300, 260);
     resize(460, 580);
