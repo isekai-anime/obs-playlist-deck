@@ -71,6 +71,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.mode = pld::endModeFromInt(o.value("mode").toInt(0));
     out.source = o.value("source").toString();
     out.enableProbe = o.value("enableProbe").toBool(true);
+    out.preventDuplicateAdds = o.value("preventDuplicateAdds").toBool(true);
     out.relativePaths = o.value("relativePaths").toBool(false);
     out.unmuteOnStart = o.value("unmuteOnStart").toBool(false);
     out.panicScene = o.value("panicScene").toString();
@@ -106,6 +107,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     // does not contain the chosen source.
     o["source"] = settings.source;
     o["enableProbe"] = settings.enableProbe;
+    o["preventDuplicateAdds"] = settings.preventDuplicateAdds;
     o["relativePaths"] = settings.relativePaths;
     o["unmuteOnStart"] = settings.unmuteOnStart;
     o["panicScene"] = settings.panicScene;
