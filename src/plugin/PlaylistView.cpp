@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QPen>
 #include <QUrl>
+#include <memory>
 
 PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setObjectName("pldList");
@@ -49,7 +50,9 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setMouseTracking(true);
     dragScrollTimer_.setInterval(40);
     connect(&dragScrollTimer_, &QTimer::timeout, this, [this]() {
-        if (!ownDrag_ || !internalDropActive_) return;
+        if (!ownDrag_) return;
+        if (!(QApplication::mouseButtons() & Qt::LeftButton) || !isVisible()) { finishInternalDrag(false); return; }
+        if (!internalDropActive_) return;
         const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
         const QRect r = viewport()->rect();
         if (!r.contains(pos)) return;
@@ -72,6 +75,10 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
 }
 
 void PlaylistView::mouseReleaseEvent(QMouseEvent* event) {
+    if (ownDrag_ && event->button() == Qt::LeftButton) {
+        finishInternalDrag(true, event->position().toPoint());
+        event->accept(); return;
+    }
     QListView::mouseReleaseEvent(event);
     selectedHoverTimer_.stop();
     const auto idx = indexAt(event->position().toPoint());
@@ -81,11 +88,21 @@ void PlaylistView::mouseReleaseEvent(QMouseEvent* event) {
     }
 }
 void PlaylistView::mouseMoveEvent(QMouseEvent* event) {
+    if (ownDrag_) {
+        if (!(event->buttons() & Qt::LeftButton)) finishInternalDrag(false);
+        else {
+            internalDropPos_ = event->position().toPoint();
+            internalDropActive_ = viewport()->rect().contains(internalDropPos_);
+            viewport()->update();
+        }
+        event->accept(); return;
+    }
     selectedHoverTimer_.stop();
     viewport()->setCursor(Qt::ArrowCursor);
     QListView::mouseMoveEvent(event);
 }
 bool PlaylistView::viewportEvent(QEvent* event) {
+    if (ownDrag_ && (event->type() == QEvent::Hide || event->type() == QEvent::UngrabMouse)) finishInternalDrag(false);
     if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::MouseButtonPress) selectedHoverTimer_.stop();
     if (event->type() == QEvent::ToolTip) {
         const auto* help = static_cast<QHelpEvent*>(event);
@@ -138,32 +155,50 @@ void PlaylistView::startDrag(Qt::DropActions supportedActions) {
             indexes.append(idx);
     }
     if (indexes.isEmpty()) return;
-    QMimeData* mime = model()->mimeData(indexes);
-    if (!mime) return;
-    QDrag drag(this);
-    drag.setMimeData(mime);
-    // A valid transparent pixmap suppresses Qt's default row-name image.
-    QPixmap transparent(1, 1);
-    transparent.fill(Qt::transparent);
-    drag.setPixmap(transparent);
-    drag.setHotSpot(QPoint(0, 0));
+    // Internal reorder stays inside this view. Avoid Windows OLE's modal
+    // QDrag loop, which consumes wheel events before Qt can deliver them.
+    if (!(QApplication::mouseButtons() & Qt::LeftButton) || ownDrag_) return;
+    draggedIndexes_.clear();
+    for (const auto& idx : indexes) draggedIndexes_.append(QPersistentModelIndex(idx));
     ownDrag_ = true;
+    internalDropPos_ = viewport()->mapFromGlobal(QCursor::pos());
+    internalDropActive_ = viewport()->rect().contains(internalDropPos_);
     qApp->installEventFilter(this);
     setAutoScroll(false);
-    dragScrollTimer_.start();
-    drag.exec(Qt::MoveAction, Qt::MoveAction);
-    dragScrollTimer_.stop();
-    setAutoScroll(true);
-    qApp->removeEventFilter(this);
-    ownDrag_ = false;
-    setState(NoState);
-    // Also clear on Escape or an ignored drop outside this view.
-    internalDropActive_ = false;
     stopAutoScroll();
+    viewport()->grabMouse(Qt::ArrowCursor);
+    dragScrollTimer_.start();
     viewport()->update();
 }
 
+void PlaylistView::finishInternalDrag(bool commit, const QPoint& pos) {
+    if (!ownDrag_) return;
+    ownDrag_ = false;
+    dragScrollTimer_.stop();
+    qApp->removeEventFilter(this);
+    if (QWidget::mouseGrabber() == viewport()) viewport()->releaseMouse();
+    setAutoScroll(true);
+    stopAutoScroll();
+    setState(NoState);
+    internalDropActive_ = false;
+    viewport()->update();
+    QModelIndexList indexes;
+    for (const auto& idx : draggedIndexes_) {
+        if (!idx.isValid() || idx.model() != model()) { commit = false; break; }
+        indexes.append(QModelIndex(idx));
+    }
+    draggedIndexes_.clear();
+    if (!commit || !model() || indexes.isEmpty()) return;
+    const int row = internalDropRow(pos);
+    if (row < 0) return;
+    std::unique_ptr<QMimeData> mime(model()->mimeData(indexes));
+    if (mime && model()->canDropMimeData(mime.get(), Qt::MoveAction, row, 0, QModelIndex()))
+        model()->dropMimeData(mime.get(), Qt::MoveAction, row, 0, QModelIndex());
+}
+
 bool PlaylistView::eventFilter(QObject* watched, QEvent* event) {
+    if (ownDrag_ && event->type() == QEvent::ApplicationDeactivate) finishInternalDrag(false);
+    if (ownDrag_ && event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) { finishInternalDrag(false); return true; }
     if (ownDrag_ && event->type() == QEvent::Wheel) {
         const auto* wheel = static_cast<QWheelEvent*>(event);
         const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
