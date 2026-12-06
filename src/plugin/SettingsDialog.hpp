@@ -4,6 +4,7 @@
 #include <QLabel>
 #include "SettingsStore.hpp"
 
+class QTabWidget;
 class QCheckBox;
 class QLineEdit;
 class QComboBox;
@@ -42,6 +43,7 @@ public:
     SettingsDialog(const DeckSettings& current, QWidget* parent = nullptr);
 
     DeckSettings result() const;
+    int selectedTab() const;
 
 signals:
     void playlistFontPreview(const QString& family, int size);
@@ -50,6 +52,7 @@ signals:
 
 private:
     DeckSettings base_;
+    QTabWidget* tabs_ = nullptr;
     QFontComboBox* playlistFont_ = nullptr;
     QSpinBox* playlistFontSize_ = nullptr;
     QCheckBox* probe_ = nullptr;
