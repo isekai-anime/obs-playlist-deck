@@ -5,6 +5,7 @@
 #include "SettingsStore.hpp"
 
 class QCheckBox;
+class QLineEdit;
 class QComboBox;
 class QFontComboBox;
 class QSpinBox;
@@ -55,6 +56,7 @@ private:
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;
     QCheckBox* chapterMarkers_ = nullptr;
+    QLineEdit* chapterSkipWords_ = nullptr;
     QCheckBox* seekPreview_ = nullptr;
     QComboBox* seekPreviewWidth_ = nullptr;
     QComboBox* seekPreviewDelay_ = nullptr;
