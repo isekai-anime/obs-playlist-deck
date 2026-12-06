@@ -305,7 +305,6 @@ public:
             painter->save();
             painter->setClipRect(titleRect, Qt::IntersectClip);
             // Keep selection/playback ink intact; only matching text gets a highlight.
-            // If the match is beyond the ellipsis, show a small row marker instead.
             QTextLayout layout(shown, digits);
             QList<QTextLayout::FormatRange> formats;
             for (qsizetype pos = 0; (pos = shown.indexOf(search_, pos, Qt::CaseInsensitive)) >= 0;
@@ -313,8 +312,12 @@ public:
                 QTextLayout::FormatRange range;
                 range.start = static_cast<int>(pos);
                 range.length = static_cast<int>(search_.size());
-                range.format.setBackground(index.row() == searchRow_ ? QColor("#d6be67") : QColor("#8c783e"));
-                range.format.setForeground(QColor("#171717"));
+                if (index.row() == searchRow_) {
+                    range.format.setBackground(QColor("#365e96"));
+                    range.format.setForeground(QColor(Qt::white));
+                } else {
+                    range.format.setForeground(pld::style::accent(pal));
+                }
                 formats.append(range);
             }
             layout.setFormats(formats);
@@ -323,9 +326,6 @@ public:
             if (line.isValid()) line.setLineWidth(titleRect.width());
             layout.endLayout();
             layout.draw(painter, QPointF(titleRect.left(), titleRect.top() + (titleRect.height() - fm.height()) / 2.0));
-            if (formats.isEmpty() || index.row() == searchRow_)
-                painter->fillRect(QRect(titleRect.left(), titleRect.bottom() - 1, std::min(12, titleRect.width()), 2),
-                                  QColor("#d6be67"));
             painter->restore();
         }
         painter->restore();
