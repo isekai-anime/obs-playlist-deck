@@ -382,7 +382,7 @@ private:
         timer_.stop();
         offset_ = overflow() > 0 ? offset_ % cycleWidth() : 0;
         if (playing_ && isVisible() && overflow() > 0)
-            timer_.start(33);
+            timer_.start(2000); // Hold the title before starting or resuming the continuous loop.
     }
     void advance() {
         if (!playing_ || !isVisible() || overflow() <= 0) return;
