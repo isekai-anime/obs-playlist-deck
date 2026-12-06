@@ -27,6 +27,7 @@ QString sheet(const QPalette& pal) {
 #pldRoot QPushButton[pldIcon="true"]:hover { background: %3; }
 #pldRoot QPushButton[pldIcon="true"]:pressed { background: %4; }
 #pldRoot QPushButton[pldIcon="true"]:checked { background: %4; }
+#pldRoot QPushButton#pldPauseToggle:checked { background: %1; border: 1px solid %1; }
 #pldRoot QPushButton[pldIcon="true"]:focus { border: 1px solid %1; }
 #pldRoot QPushButton[pldIcon="true"]:disabled { color: palette(mid); }
 
