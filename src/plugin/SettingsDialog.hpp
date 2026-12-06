@@ -60,6 +60,7 @@ private:
     QCheckBox* unmuteOnStart_ = nullptr;
     QCheckBox* chapterMarkers_ = nullptr;
     QCheckBox* offlineSkip_ = nullptr;
+    QCheckBox* chapterPartialMatch_ = nullptr;
     QLineEdit* chapterSkipWords_ = nullptr;
     QCheckBox* seekPreview_ = nullptr;
     QComboBox* seekPreviewWidth_ = nullptr;
