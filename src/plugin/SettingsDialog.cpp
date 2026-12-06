@@ -61,7 +61,7 @@ void ToggleLabel::mouseReleaseEvent(QMouseEvent* event) {
     QLabel::mouseReleaseEvent(event);
 }
 
-SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
+SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent, const QJsonObject& playbackRecord)
     : QDialog(parent), base_(current) {
     setWindowTitle(T("Settings.Title"));
 #ifdef _WIN32
@@ -174,6 +174,23 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     bodyCol->addStretch(1);
     bodyCol = page(T("Settings.TabPlayback"));
     // ---- Playback ---------------------------------------------------------
+    bodyCol->addWidget(group(T("Settings.LastPlayback"), &inner));
+    const auto recordTime = [](qint64 ms) {
+        const qint64 sec = qMax(qint64(0), ms) / 1000;
+        return QStringLiteral("%1:%2:%3").arg(sec/3600,2,10,QLatin1Char('0')).arg(sec/60%60,2,10,QLatin1Char('0')).arg(sec%60,2,10,QLatin1Char('0'));
+    };
+    QString recordText = T("Settings.NoPlaybackRecord");
+    if (!playbackRecord.value("path").toString().isEmpty()) {
+        recordText = playbackRecord.value("file").toString() + QStringLiteral("\n") +
+            recordTime(playbackRecord.value("positionMs").toInteger()) + QStringLiteral(" / ") +
+            recordTime(playbackRecord.value("durationMs").toInteger()) + QStringLiteral("\n") +
+            playbackRecord.value("recordedAt").toString();
+    }
+    auto* recordLabel = captionLabel(recordText);
+    recordLabel->setTextFormat(Qt::PlainText);
+    recordLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    recordLabel->setToolTip(playbackRecord.value("path").toString().toHtmlEscaped());
+    inner->addWidget(recordLabel);
     bodyCol->addWidget(group(T("Settings.SectionPlayback"), &inner));
     inner->addWidget(option(T("Settings.Probe"), QString(), current.enableProbe, &probe_));
     inner->addWidget(option(T("Settings.UnmuteOnStart"), T("Settings.UnmuteOnStartTip"),
