@@ -157,6 +157,32 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     inner->addWidget(option(T("Settings.Probe"), QString(), current.enableProbe, &probe_));
     inner->addWidget(option(T("Settings.UnmuteOnStart"), T("Settings.UnmuteOnStartTip"),
                             current.unmuteOnStart, &unmuteOnStart_));
+#ifdef Q_OS_WIN
+    bodyCol->addWidget(group(T("Settings.SeekPreview"), &inner));
+    inner->addWidget(option(T("Settings.SeekPreviewEnable"), T("Settings.SeekPreviewTip"),
+                            current.seekPreviewEnabled, &seekPreview_));
+    inner->addWidget(captionLabel(T("Settings.SeekPreviewSize")));
+    seekPreviewWidth_ = new QComboBox();
+    seekPreviewWidth_->setAccessibleName(T("Settings.SeekPreviewSize"));
+    seekPreviewWidth_->addItem(T("Settings.SeekPreviewSmall"), 240);
+    seekPreviewWidth_->addItem(T("Settings.SeekPreviewNormal"), 320);
+    seekPreviewWidth_->addItem(T("Settings.SeekPreviewLarge"), 400);
+    const int previewSizeIndex = seekPreviewWidth_->findData(current.seekPreviewWidth);
+    seekPreviewWidth_->setCurrentIndex(previewSizeIndex < 0 ? 1 : previewSizeIndex);
+    inner->addWidget(seekPreviewWidth_);
+    inner->addWidget(captionLabel(T("Settings.SeekPreviewDelay")));
+    seekPreviewDelay_ = new QComboBox();
+    seekPreviewDelay_->setAccessibleName(T("Settings.SeekPreviewDelay"));
+    for (int ms : {500, 800, 1000, 1500, 2000})
+        seekPreviewDelay_->addItem(QString::number(ms / 1000.0, 'f', 1) + QStringLiteral(" s"), ms);
+    const int previewDelayIndex = seekPreviewDelay_->findData(current.seekPreviewDelayMs);
+    seekPreviewDelay_->setCurrentIndex(previewDelayIndex < 0 ? 1 : previewDelayIndex);
+    inner->addWidget(seekPreviewDelay_);
+    seekPreviewWidth_->setEnabled(current.seekPreviewEnabled);
+    seekPreviewDelay_->setEnabled(current.seekPreviewEnabled);
+    connect(seekPreview_, &QCheckBox::toggled, seekPreviewWidth_, &QWidget::setEnabled);
+    connect(seekPreview_, &QCheckBox::toggled, seekPreviewDelay_, &QWidget::setEnabled);
+#endif
 
     bodyCol->addStretch(1);
     bodyCol = page(T("Settings.TabScenes"));
@@ -262,6 +288,11 @@ DeckSettings SettingsDialog::result() const {
     out.enableProbe = probe_->isChecked();
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
+    if (seekPreview_) {
+        out.seekPreviewEnabled = seekPreview_->isChecked();
+        out.seekPreviewWidth = seekPreviewWidth_->currentData().toInt();
+        out.seekPreviewDelayMs = seekPreviewDelay_->currentData().toInt();
+    }
     out.panicScene = panicScene_->scene().trimmed();
     out.autoSwitchEnabled = autoSwitch_->isChecked();
     out.autoSwitchScene = autoSwitchScene_->scene().trimmed();
