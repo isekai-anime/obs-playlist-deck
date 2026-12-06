@@ -8,6 +8,9 @@
 #include <QDrag>
 #include <QPixmap>
 #include <QCursor>
+#include <QHelpEvent>
+#include <QToolTip>
+#include <QItemSelectionModel>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDragMoveEvent>
@@ -36,6 +39,17 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setContextMenuPolicy(Qt::CustomContextMenu);
     setUniformItemSizes(false);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+}
+
+bool PlaylistView::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::ToolTip) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const auto idx = indexAt(help->pos());
+        if (!idx.isValid() || !selectionModel() || !selectionModel()->isSelected(idx)) {
+            QToolTip::hideText(); event->accept(); return true;
+        }
+    }
+    return QListView::viewportEvent(event);
 }
 
 void PlaylistView::setPlaceholder(const QString& title, const QString& hint) {
