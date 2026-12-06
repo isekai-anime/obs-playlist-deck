@@ -23,6 +23,10 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QColor>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QItemSelection>
+#include <QProcess>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QCursor>
@@ -353,9 +357,10 @@ protected:
         p.setFont(font());
         p.setPen(pld::style::accent(palette()));
         const QRect r = contentsRect();
-        p.drawText(r.left() - offset_,
-                   r.top() + (r.height() - fontMetrics().height()) / 2 + fontMetrics().ascent(),
-                   text());
+        const int baseline = r.top() + (r.height() - fontMetrics().height()) / 2 + fontMetrics().ascent();
+        p.drawText(r.left() - offset_, baseline, text());
+        if (overflow() > 0)
+            p.drawText(r.left() - offset_ + cycleWidth(), baseline, text());
     }
     void resizeEvent(QResizeEvent* e) override {
         QLabel::resizeEvent(e);
@@ -372,24 +377,18 @@ protected:
     }
 private:
     int overflow() const { return qMax(0, fontMetrics().horizontalAdvance(text()) - contentsRect().width()); }
+    int cycleWidth() const { return fontMetrics().horizontalAdvance(text()) + 32; }
     void restart() {
         timer_.stop();
-        offset_ = qBound(0, offset_, overflow());
+        offset_ = overflow() > 0 ? offset_ % cycleWidth() : 0;
         if (playing_ && isVisible() && overflow() > 0)
-            timer_.start(2000);
+            timer_.start(33);
     }
     void advance() {
-        const int end = overflow();
-        if (!playing_ || !isVisible() || end <= 0) return;
-        if (offset_ >= end) {
-            offset_ = 0;
-            update();
-            timer_.start(2000);
-            return;
-        }
-        offset_ = qMin(end, offset_ + 1);
+        if (!playing_ || !isVisible() || overflow() <= 0) return;
+        offset_ = (offset_ + 1) % cycleWidth();
         update();
-        timer_.start(offset_ == end ? 2000 : 33);
+        timer_.start(33);
     }
     QTimer timer_;
     int offset_ = 0;
@@ -1009,7 +1008,9 @@ void PlaylistDock::buildUi() {
     auto* trRow = new QHBoxLayout();
     trRow->setSpacing(1);
     auto* prevBtn = mk(":/icons/skip-back.svg", T("Btn.Prev"), T("Tip.Prev"));
-    playPauseBtn_ = mk(":/icons/play.svg", T("Btn.Pause"), T("Tip.Pause"));
+    playPauseBtn_ = mk(":/icons/pause.svg", T("Btn.Pause"), T("Tip.Pause"));
+    playPauseBtn_->setObjectName("pldPauseToggle");
+    playPauseBtn_->setCheckable(true);
     auto* stopBtn = mk(":/icons/stop.svg", T("Btn.Stop"), T("Tip.Stop"));
     auto* nextBtn = mk(":/icons/skip-forward.svg", T("Btn.Next"), T("Tip.Next"));
     muteBtn_ = mk(":/icons/volume.svg", T("Btn.Mute"), T("Tip.Mute"));
@@ -1445,15 +1446,15 @@ void PlaylistDock::updateSelectedTotals() {
 
 void PlaylistDock::updateTransportIcons() {
     if (!playPauseBtn_) return;
-    // One button, two meanings: it used to always show a pause glyph, so nothing
-    // on screen said whether the clip was running. Called from the twice-a-second
-    // tick, so it only touches the widget when the state actually changed.
-    const int playing = controller_.isPlaying() ? 1 : 0;
-    if (playing == lastTransportState_) return;
-    lastTransportState_ = playing;
-    playPauseBtn_->setIcon(tintedIcon(playing ? QStringLiteral(":/icons/pause.svg")
-                                              : QStringLiteral(":/icons/play.svg")));
-    playPauseBtn_->setToolTip(T("Tip.Pause"));
+    const bool paused = controller_.isBound() && controller_.isPaused();
+    const int state = paused ? 1 : 0;
+    if (state != lastTransportState_) {
+        lastTransportState_ = state;
+        playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg")));
+        playPauseBtn_->setToolTip(paused ? T("Tip.ResumePlayback") : T("Tip.Pause"));
+    }
+    const QSignalBlocker blocker(playPauseBtn_);
+    if (playPauseBtn_->isChecked() != paused) playPauseBtn_->setChecked(paused);
 }
 
 void PlaylistDock::updateVolume() {
@@ -2163,6 +2164,26 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
             rebuildList();
             emitPlaylistChanged("renamed");
         });
+        add(QString(), T("Menu.OpenFileLocation"), [this, idx]() {
+            if (idx < 0 || idx >= playlist_.size()) return;
+            const QString path = QString::fromStdString(playlist_.items()[idx].path);
+            if (!QFileInfo(path).isAbsolute()) return;
+#ifdef Q_OS_WIN
+            QProcess::startDetached(QStringLiteral("explorer.exe"),
+                                    {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
+#else
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
+        });
+        add(QString(), T("Menu.CopyFilePath"), [this, idx]() {
+            QStringList paths;
+            auto rows = selectedRows();
+            if (std::find(rows.begin(), rows.end(), idx) == rows.end()) rows = {idx};
+            for (int row : rows)
+                if (row >= 0 && row < playlist_.size())
+                    paths << QDir::toNativeSeparators(QString::fromStdString(playlist_.items()[row].path));
+            if (!paths.isEmpty()) QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
+        });
         add(":/icons/minus.svg", T("Menu.Remove"), &PlaylistDock::onRemove);
         menu.addSeparator();
     }
@@ -2173,6 +2194,16 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     menu.addSeparator();
     add(":/icons/refresh.svg", T("Menu.Recheck"), &PlaylistDock::onRecheckFiles);
     add(QString(), T("Menu.FindMoved"), &PlaylistDock::onFindMoved);
+    menu.addSeparator();
+    add(QString(), T("Menu.SelectAllItems"), [this]() { list_->selectAll(); })->setEnabled(!playlist_.empty());
+    add(QString(), T("Menu.InvertItemSelection"), [this]() {
+        auto* selection = list_->selectionModel();
+        if (!selection || model_->rowCount() <= 0) return;
+        QItemSelection range(model_->index(0, 0), model_->index(model_->rowCount() - 1, 0));
+        selection->select(range, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
+    })->setEnabled(!playlist_.empty());
+    add(QString(), T("Menu.ClearItemSelection"), [this]() { list_->clearSelection(); })->setEnabled(!selectedRows().empty());
+    menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
     menu.exec(list_->viewport()->mapToGlobal(pos));
