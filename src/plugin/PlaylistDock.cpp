@@ -814,7 +814,8 @@ void PlaylistDock::buildUi() {
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(4, 0, 0, 0);
     titleRow->setSpacing(6);
-    auto* nowTitle = new ElidedLabel(T("Card.Idle"));
+    auto* nowTitle = new ElidedLabel(QString());
+    nowTitle->hide();
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
     titleFont.setBold(true);
@@ -1335,13 +1336,16 @@ void PlaylistDock::updateNowPlaying() {
 
     const auto* it = playlist_.current();
     if (!it) {
-        nowTitle_->setText(T("Card.Idle"));
+        nowTitle_->clear();
+        nowTitle_->setToolTip(QString());
+        nowTitle_->hide();
         nowMeta_->clear();
         if (seek_ && !seek_->isSliderDown()) seek_->setValue(0);
         if (timeLabel_) timeLabel_->clear();
     } else {
         nowTitle_->setText(QString::fromStdString(it->title));
         nowTitle_->setToolTip(QString::fromStdString(it->path));
+        nowTitle_->show();
         nowMeta_->setText(QString::fromStdString(formatDuration(it->durationMs)));
     }
 
