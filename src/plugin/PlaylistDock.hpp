@@ -214,6 +214,7 @@ private:
     // Turns an engine decision into status text, a duration capture, a vendor
     // event and a redraw.
     void applyPlayback(const pld::PlaybackResult& result);
+    void recordPlayback(bool force = false);
     bool loadPlaylistFile(const QString& path);
     // Shared by the Save button and the remote Save request: the extension
     // decides the format, and the write is atomic either way.
@@ -289,6 +290,10 @@ private:
     pld::History history_;
     pld::Library library_;
     SettingsStore store_;
+    QTimer* playbackRecordTimer_ = nullptr;
+    QString recordedPath_;
+    qint64 recordedPosition_ = -1;
+    bool recordedPaused_ = false;
     DeckSettings settings_;
     MediaScanner* scanner_ = nullptr;
     UpdateChecker* updateChecker_ = nullptr;
