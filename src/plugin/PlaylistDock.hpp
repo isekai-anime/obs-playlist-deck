@@ -299,6 +299,7 @@ private:
     UpdateChecker* updateChecker_ = nullptr;
     QFileSystemWatcher* watcher_ = nullptr;
 
+    bool snappingDock_ = false;
     bool obsShutdown_ = false;
     bool refreshing_ = false;        // true while refreshSources() repopulates the combo
     bool switchingPlaylist_ = false; // true while the library combo is repopulated
