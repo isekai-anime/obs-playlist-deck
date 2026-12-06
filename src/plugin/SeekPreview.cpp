@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+#include "SeekPreview.hpp"
+#include <QApplication>
+#include <QByteArray>
+#include <QCursor>
+#include <QDir>
+#include <QEvent>
+#include <QFileInfo>
+#include <QImage>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
+#include <QScreen>
+#include <QSlider>
+#include <QToolTip>
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+constexpr int kPollMs = 30;
+constexpr int kMoveDelayMs = 200;
+constexpr int kMinLaunchIntervalMs = 500;
+constexpr int kWallMs = 2500;
+#ifdef Q_OS_WIN
+constexpr SIZE_T kMemoryLimit = SIZE_T(256) * 1024 * 1024;
+constexpr ULONGLONG kMinFree = 2ULL * 1024 * 1024 * 1024;
+constexpr LONGLONG kCpu100ns = 2LL * 10000000;
+
+struct Handle {
+    HANDLE h = nullptr;
+    Handle() = default;
+    explicit Handle(HANDLE v) : h(v == INVALID_HANDLE_VALUE ? nullptr : v) {}
+    ~Handle() { reset(); }
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    void reset(HANDLE v = nullptr) {
+        if (h) CloseHandle(h);
+        h = v == INVALID_HANDLE_VALUE ? nullptr : v;
+    }
+    explicit operator bool() const { return h != nullptr; }
+};
+
+bool enoughMemory() {
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof(m);
+    return GlobalMemoryStatusEx(&m) && m.ullAvailPhys >= kMinFree && m.ullAvailPageFile >= kMinFree;
+}
+
+bool localFile(const QString& path) {
+    if (path.size() < 4 || path.size() > 4096 || path.at(1) != QLatin1Char(':') ||
+        path.at(2) != QLatin1Char('\\') || path.contains(QLatin1Char('"')) ||
+        path.endsWith(QLatin1Char('\\'))) return false;
+    const auto root = path.left(3).toStdWString();
+    if (GetDriveTypeW(root.c_str()) != DRIVE_FIXED) return false;
+    const auto native = path.toStdWString();
+    const DWORD attributes = GetFileAttributesW(native.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+        !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+#endif
+
+QString timeText(qint64 ms) {
+    const qint64 sec = ms / 1000;
+    return QStringLiteral("%1:%2:%3").arg(sec / 3600, 2, 10, QLatin1Char('0'))
+        .arg((sec / 60) % 60, 2, 10, QLatin1Char('0')).arg(sec % 60, 2, 10, QLatin1Char('0'));
+}
+}
+
+struct SeekPreview::Decode {
+    enum class Result { Pending, Ready, Failed };
+    QByteArray bytes;
+#ifdef Q_OS_WIN
+    // Close the job first on every exit path; kernel kills all members on close.
+    Handle output;
+    Handle process;
+    Handle job;
+    int expected = 0;
+    QElapsedTimer elapsed;
+    bool start(const QString& input, qint64 ms, int w, int h) {
+        if (!enoughMemory() || (w != 240 && w != 320 && w != 400) || h != w * 9 / 16)
+            return false;
+        const QString exe = QStringLiteral("C:\\yt-dlp\\ffmpeg.exe");
+        const QString path = QDir::toNativeSeparators(input);
+        if (!localFile(exe) || !localFile(path)) return false;
+        expected = w * h * 3;
+        bytes.reserve(expected);
+
+        // The same name serializes preview requests across OBS instances.
+        // An existing job belongs to another instance; do not touch it.
+        HANDLE created = CreateJobObjectW(nullptr, L"Local\\PlaylistDeck.SeekPreview.v1");
+        const DWORD creationError = GetLastError();
+        job.reset(created);
+        if (!job || creationError == ERROR_ALREADY_EXISTS) return false;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
+            JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY |
+            JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_PROCESS_TIME;
+        limits.BasicLimitInformation.ActiveProcessLimit = 1;
+        limits.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart = kCpu100ns;
+        limits.ProcessMemoryLimit = kMemoryLimit;
+        limits.JobMemoryLimit = kMemoryLimit;
+        if (!SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+            return false;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION actual{};
+        if (!QueryInformationJobObject(job.h, JobObjectExtendedLimitInformation, &actual, sizeof(actual), nullptr) ||
+            (actual.BasicLimitInformation.LimitFlags & limits.BasicLimitInformation.LimitFlags) != limits.BasicLimitInformation.LimitFlags ||
+            actual.BasicLimitInformation.ActiveProcessLimit != 1 ||
+            actual.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart != kCpu100ns ||
+            actual.ProcessMemoryLimit != kMemoryLimit || actual.JobMemoryLimit != kMemoryLimit)
+            return false;
+
+        SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+        HANDLE r = nullptr, wpipe = nullptr;
+        if (!CreatePipe(&r, &wpipe, &sa, 65536)) return false;
+        output.reset(r);
+        Handle writer(wpipe);
+        if (!SetHandleInformation(output.h, HANDLE_FLAG_INHERIT, 0)) return false;
+        Handle nul(CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr));
+        if (!nul) return false;
+
+        // Use atomic job assignment at process creation (Windows 10+), not a
+        // post-launch assignment race. Restrict inherited handles to the pipe
+        // and NUL. If either attribute fails, no child is started.
+        SIZE_T attrBytes = 0;
+        InitializeProcThreadAttributeList(nullptr, 2, 0, &attrBytes);
+        if (!attrBytes || attrBytes > 65536) return false;
+        std::vector<unsigned char> storage(attrBytes);
+        STARTUPINFOEXW si{};
+        si.StartupInfo.cb = sizeof(si);
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = nul.h;
+        si.StartupInfo.hStdError = nul.h;
+        si.StartupInfo.hStdOutput = writer.h;
+        si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+        if (!InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &attrBytes))
+            return false;
+        struct AttrCleanup {
+            LPPROC_THREAD_ATTRIBUTE_LIST list;
+            ~AttrCleanup() { DeleteProcThreadAttributeList(list); }
+        } cleanup{si.lpAttributeList};
+        HANDLE inherited[] = {writer.h, nul.h};
+        HANDLE jobs[] = {job.h};
+        if (!UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                inherited, sizeof(inherited), nullptr, nullptr) ||
+            !UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                jobs, sizeof(jobs), nullptr, nullptr))
+            return false;
+
+        const QString filter = QStringLiteral("scale=%1:%2:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=rgb24,pad=%1:%2:(ow-iw)/2:(oh-ih)/2:black").arg(w).arg(h);
+        const QString command = QStringLiteral("\"C:\\yt-dlp\\ffmpeg.exe\" -nostdin -hide_banner -loglevel error -nostats -max_alloc 67108864 -filter_threads 1 -filter_complex_threads 1 -hwaccel none -threads 1 -max_pixels 8294400 -probesize 5000000 -analyzeduration 2000000 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,flv -ss %1 -i \"%2\" -map 0:v:0 -an -sn -dn -frames:v 1 -vf \"%3\" -threads 1 -c:v rawvideo -pix_fmt rgb24 -f rawvideo pipe:1")
+            .arg(QString::number(ms / 1000.0, 'f', 3), path, filter);
+        std::wstring cmd = command.toStdWString();
+        const std::wstring app = exe.toStdWString();
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(app.c_str(), cmd.data(), nullptr, nullptr, TRUE,
+                CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | BELOW_NORMAL_PRIORITY_CLASS,
+                nullptr, L"C:\\yt-dlp", &si.StartupInfo, &pi))
+            return false;
+        process.reset(pi.hProcess);
+        Handle thread(pi.hThread);
+        BOOL inJob = FALSE;
+        if (!IsProcessInJob(process.h, job.h, &inJob) || !inJob || !enoughMemory() ||
+            ResumeThread(thread.h) != 1) {
+            TerminateProcess(process.h, 1);
+            return false;
+        }
+        elapsed.start();
+        return true;
+    }
+
+    Result poll() {
+        if (!process || elapsed.elapsed() >= kWallMs || !enoughMemory()) return Result::Failed;
+        const DWORD state = WaitForSingleObject(process.h, 0);
+        if (state != WAIT_OBJECT_0 && state != WAIT_TIMEOUT) return Result::Failed;
+        char chunk[16384];
+        // One raw frame, at most 270000 bytes. No logs, file writes, or cache.
+        for (int i = 0; i < 32; ++i) {
+            DWORD available = 0;
+            if (!PeekNamedPipe(output.h, nullptr, 0, nullptr, &available, nullptr)) {
+                if (GetLastError() == ERROR_BROKEN_PIPE) break;
+                return Result::Failed;
+            }
+            if (!available) break;
+            if (available > static_cast<DWORD>(expected - bytes.size())) return Result::Failed;
+            DWORD got = 0;
+            if (!ReadFile(output.h, chunk, (std::min)(available, static_cast<DWORD>(sizeof(chunk))), &got, nullptr) || !got)
+                return Result::Failed;
+            bytes.append(chunk, static_cast<qsizetype>(got));
+        }
+        if (state == WAIT_TIMEOUT) return Result::Pending;
+        DWORD code = 1;
+        return GetExitCodeProcess(process.h, &code) && code == 0 && bytes.size() == expected
+            ? Result::Ready : Result::Failed;
+    }
+#else
+    bool start(const QString&, qint64, int, int) { return false; }
+    Result poll() { return Result::Failed; }
+#endif
+};
+
+SeekPreview::SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt valueAt)
+    : QObject(slider), slider_(slider), readTarget_(std::move(readTarget)), valueAt_(std::move(valueAt)) {
+    debounce_.setSingleShot(true);
+    poll_.setInterval(kPollMs);
+    connect(&debounce_, &QTimer::timeout, this, &SeekPreview::startRequest);
+    connect(&poll_, &QTimer::timeout, this, &SeekPreview::pollDecode);
+    slider->installEventFilter(this);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
+        if (s != Qt::ApplicationActive) cancel();
+    });
+}
+SeekPreview::~SeekPreview() {
+    cancel();
+    if (popup_) delete popup_.data();
+}
+void SeekPreview::configure(bool enabled, int width, int delayMs) {
+    cancel();
+#ifdef Q_OS_WIN
+    enabled_ = enabled;
+#else
+    enabled_ = false;
+    Q_UNUSED(enabled);
+#endif
+    width_ = (width == 240 || width == 400) ? width : 320;
+    delayMs_ = qBound(500, delayMs, 2000);
+    if (slider_) slider_->setMouseTracking(enabled_);
+}
+void SeekPreview::stopDecode() {
+    poll_.stop();
+    decode_.reset();
+}
+void SeekPreview::cancel() {
+    debounce_.stop();
+    stopDecode();
+    if (popup_) popup_->hide();
+    hovering_ = activated_ = false;
+    value_ = -1;
+    request_ = {};
+}
+bool SeekPreview::sameTarget() const {
+    if (request_.path.isEmpty()) return false;
+    const Target t = readTarget_();
+    return t.path == request_.path && t.durationMs == request_.durationMs;
+}
+void SeekPreview::validateTarget() {
+    if (!hovering_) return;
+    if (!slider_ || !slider_->isVisible() ||
+        !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos())) ||
+        (!request_.path.isEmpty() && !sameTarget())) {
+        cancel();
+        return;
+    }
+    if (popup_ && popup_->isVisible()) positionPopup();
+}
+
+bool SeekPreview::eventFilter(QObject* watched, QEvent* event) {
+    if (watched != slider_.data() || !enabled_) return QObject::eventFilter(watched, event);
+    switch (event->type()) {
+    case QEvent::Enter:
+        hoverAt(slider_->mapFromGlobal(QCursor::pos()));
+        break;
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease:
+        hoverAt(static_cast<QMouseEvent*>(event)->position().toPoint());
+        break;
+    case QEvent::Leave:
+    case QEvent::Hide:
+    case QEvent::WindowDeactivate:
+    case QEvent::Resize:
+    case QEvent::EnabledChange:
+        cancel();
+        break;
+    case QEvent::ToolTip:
+        // Only this slider's ordinary tooltip is suppressed when preview is
+        // actually possible; playlist row tooltips are unchanged.
+        if (hovering_ && !readTarget_().path.isEmpty()) return true;
+        break;
+    default: break;
+    }
+    return QObject::eventFilter(watched, event);
+}
+void SeekPreview::hoverAt(const QPoint& point) {
+    if (!enabled_ || !slider_ || !slider_->isVisible() || !slider_->isEnabled() ||
+        !slider_->rect().contains(point)) { cancel(); return; }
+    const int v = valueAt_(point.x());
+    if (v < 0 || v > 1000) { cancel(); return; }
+    anchorX_ = point.x();
+    if (hovering_ && value_ == v) {
+        if (popup_ && popup_->isVisible()) positionPopup();
+        return;
+    }
+    hovering_ = true;
+    value_ = v;
+    debounce_.stop();
+    stopDecode();
+    request_ = {};
+    if (popup_) popup_->hide();
+    debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
+}
+void SeekPreview::startRequest() {
+    if (!enabled_ || !hovering_ || !slider_ || !slider_->isVisible() ||
+        !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
+    if (lastLaunch_.isValid() && lastLaunch_.elapsed() < kMinLaunchIntervalMs) {
+        debounce_.start(qMax(1, kMinLaunchIntervalMs - static_cast<int>(lastLaunch_.elapsed())));
+        return;
+    }
+    request_ = readTarget_();
+    if (request_.path.isEmpty() || request_.durationMs <= 0) return;
+    const qint64 duration = request_.durationMs;
+    requestedMs_ = duration / 1000 * value_ + (duration % 1000) * value_ / 1000;
+    const qint64 decodeMs = qMin(requestedMs_, qMax(qint64(0), duration - 50));
+    lastLaunch_.start();
+    decode_ = std::make_unique<Decode>();
+    if (!decode_->start(request_.path, decodeMs, width_, width_ * 9 / 16)) {
+        stopDecode(); // no automatic retry, even on a slow/corrupt file
+        return;
+    }
+    poll_.start();
+}
+void SeekPreview::pollDecode() {
+    if (!decode_ || !hovering_ || !slider_ || !slider_->isVisible() ||
+        !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
+    const auto result = decode_->poll();
+    if (result == Decode::Result::Pending) return;
+    const QByteArray frame = result == Decode::Result::Ready ? decode_->bytes : QByteArray{};
+    stopDecode();
+    if (result != Decode::Result::Ready || !sameTarget()) return;
+    activated_ = true;
+    showFrame(frame);
+}
+void SeekPreview::showFrame(const QByteArray& bytes) {
+    const int h = width_ * 9 / 16;
+    if (!slider_ || bytes.size() != width_ * h * 3) return;
+    QImage frame(reinterpret_cast<const uchar*>(bytes.constData()), width_, h, width_ * 3,
+                 QImage::Format_RGB888);
+    QImage image = frame.convertToFormat(QImage::Format_RGB32);
+    if (image.isNull()) return;
+    {
+        QPainter p(&image);
+        const QRect strip(0, h - 22, width_, 22);
+        p.fillRect(strip, QColor(0, 0, 0, 180));
+        QFont font = slider_->font();
+        font.setPointSize(9);
+        p.setFont(font);
+        p.setPen(Qt::white);
+        p.drawText(strip, Qt::AlignCenter, timeText(requestedMs_));
+    }
+    if (!popup_) {
+        popup_ = new QLabel(slider_, Qt::ToolTip | Qt::FramelessWindowHint |
+            Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
+        popup_->setAttribute(Qt::WA_ShowWithoutActivating);
+        popup_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        popup_->setStyleSheet(QStringLiteral("background:#111111; border:1px solid #777777;"));
+        popup_->setAlignment(Qt::AlignCenter);
+        popup_->setContentsMargins(1, 1, 1, 1);
+    }
+    popup_->setFixedSize(width_ + 2, h + 2);
+    popup_->setPixmap(QPixmap::fromImage(image));
+    positionPopup();
+    QToolTip::hideText();
+    popup_->show();
+}
+void SeekPreview::positionPopup() {
+    if (!slider_ || !popup_) return;
+    const QPoint anchor = slider_->mapToGlobal(QPoint(anchorX_, slider_->rect().center().y()));
+    QScreen* screen = QGuiApplication::screenAt(anchor);
+    if (!screen) screen = slider_->screen();
+    if (!screen) return;
+    const QRect area = screen->availableGeometry();
+    const int x = qBound(area.left(), anchor.x() - popup_->width() / 2,
+                         qMax(area.left(), area.right() - popup_->width() + 1));
+    int y = anchor.y() - 11 - popup_->height();
+    if (y < area.top()) y = anchor.y() + 11;
+    y = qBound(area.top(), y, qMax(area.top(), area.bottom() - popup_->height() + 1));
+    popup_->move(x, y);
+}
