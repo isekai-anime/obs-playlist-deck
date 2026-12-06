@@ -19,6 +19,7 @@ struct DeckSettings {
     // back when they switch to a collection that does.
     QString source;
     bool enableProbe = true;
+    bool preventDuplicateAdds = true;
     bool relativePaths = false;
     // Whether a clip that starts should clear the source's mute. Off by
     // default: the mute stays where the operator put it, which is what a live
