@@ -256,7 +256,7 @@ protected:
         painter.setClipRegion(QRegion(rect()).subtracted(QRegion(listRect)), Qt::IntersectClip);
         painter.fillRect(rect(), surface);
         painter.restore();
-        QColor base = viewport_->palette().color(QPalette::Base);
+        QColor base(68, 70, 72); // PotPlayer reference playlist background
         base.setAlpha(qRound(255.0 * opacity_ / 100.0));
         painter.fillRect(listRect, base);
     }
