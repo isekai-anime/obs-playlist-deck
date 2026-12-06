@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <vector>
@@ -72,6 +73,8 @@ public:
     // the user named deserves the same treatment.
     static bool writeAtomically(const QString& path, const QByteArray& bytes);
 
+    QJsonObject loadPlaybackRecord() const;
+    bool savePlaybackRecord(const QJsonObject& record) const;
     QString settingsPath() const;
     QString libraryPath() const;
     QString backupDir() const;
