@@ -27,7 +27,7 @@ public:
     void configure(bool enabled, int width, int delayMs);
     void cancel();
     void validateTarget();
-    using ChapterMarkers = std::function<void(const QList<QPair<int, QString>>&)>;
+    using ChapterMarkers = std::function<void(const QList<QPair<int, bool>>&)>;
     void configureChapters(bool enabled, ChapterMarkers markers = {});
     void clearChapters();
     void setChapterSkipWords(const QString& words);
@@ -48,6 +48,7 @@ private:
     ValueAt valueAt_;
     QString chapterText(qint64 ms, bool range) const;
     QStringList skipWords_;
+    void publishChapterMarkers();
     void updateChapters();
     void pollChapters();
     ChapterMarkers chapterMarkers_;
@@ -69,5 +70,5 @@ private:
     int value_ = -1;
     int anchorX_ = 0;
     int width_ = 320;
-    int delayMs_ = 800;
+    int delayMs_ = 300;
 };
