@@ -719,7 +719,6 @@ void PlaylistDock::buildUi() {
     trRow->addStretch(1);
     trRow->addWidget(timeLabel_);
     cardCol->addLayout(trRow);
-    col->addWidget(card_);
 
     // ---- Filter -----------------------------------------------------------
     auto* filterPanel = new QWidget(root);
@@ -749,7 +748,6 @@ void PlaylistDock::buildUi() {
     auto* searchBackward = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Return), filterPanel);
     searchBackward->setContext(Qt::WidgetWithChildrenShortcut);
     connect(searchBackward, &QShortcut::activated, root, [this]() { moveSearch(-1); });
-    col->addWidget(filterPanel);
     filterPanel->hide();
 
     // ---- The list, which is what the dock is for --------------------------
@@ -764,6 +762,8 @@ void PlaylistDock::buildUi() {
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setTextElideMode(Qt::ElideRight);
     col->addWidget(list_, 1);
+    col->addWidget(filterPanel);
+    col->addWidget(card_);
 
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
