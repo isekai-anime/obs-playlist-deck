@@ -8,6 +8,9 @@
 #include <QDrag>
 #include <QPixmap>
 #include <QCursor>
+#include <QMouseEvent>
+#include <QApplication>
+#include <QStyle>
 #include <QHelpEvent>
 #include <QToolTip>
 #include <QItemSelectionModel>
@@ -39,9 +42,35 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setContextMenuPolicy(Qt::CustomContextMenu);
     setUniformItemSizes(false);
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setCursor(Qt::ArrowCursor);
+    viewport()->setCursor(Qt::ArrowCursor);
+    setMouseTracking(true);
+    selectedHoverTimer_.setSingleShot(true);
+    connect(&selectedHoverTimer_, &QTimer::timeout, this, [this]() {
+        const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
+        const QModelIndex idx = indexAt(pos);
+        if (!isVisible() || !viewport()->rect().contains(pos) || QApplication::mouseButtons() != Qt::NoButton || !idx.isValid() || idx != QModelIndex(selectedHoverIndex_) || !selectionModel() || !selectionModel()->isSelected(idx)) return;
+        const QString tip = idx.data(Qt::ToolTipRole).toString();
+        if (!tip.isEmpty()) QToolTip::showText(QCursor::pos(), tip.toHtmlEscaped(), viewport(), visualRect(idx));
+    });
 }
 
+void PlaylistView::mouseReleaseEvent(QMouseEvent* event) {
+    QListView::mouseReleaseEvent(event);
+    selectedHoverTimer_.stop();
+    const auto idx = indexAt(event->position().toPoint());
+    if (event->button() == Qt::LeftButton && idx.isValid() && selectionModel() && selectionModel()->isSelected(idx)) {
+        selectedHoverIndex_ = idx;
+        selectedHoverTimer_.start(qMax(200, style()->styleHint(QStyle::SH_ToolTip_WakeUpDelay, nullptr, this)));
+    }
+}
+void PlaylistView::mouseMoveEvent(QMouseEvent* event) {
+    selectedHoverTimer_.stop();
+    viewport()->setCursor(Qt::ArrowCursor);
+    QListView::mouseMoveEvent(event);
+}
 bool PlaylistView::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::MouseButtonPress) selectedHoverTimer_.stop();
     if (event->type() == QEvent::ToolTip) {
         const auto* help = static_cast<QHelpEvent*>(event);
         const auto idx = indexAt(help->pos());
