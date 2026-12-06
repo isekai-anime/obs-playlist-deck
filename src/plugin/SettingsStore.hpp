@@ -36,6 +36,7 @@ struct DeckSettings {
     int playlistFontSize = 10;
     int floatingOpacity = 100;
     bool chapterMarkersEnabled = false;
+    QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending");
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
     int seekPreviewDelayMs = 800;
