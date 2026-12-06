@@ -74,6 +74,8 @@ private:
     std::unique_ptr<Decode> decode_;
     Target request_;
     qint64 requestedMs_ = 0;
+    struct CachedImage { qint64 ms; QByteArray bytes; };
+    QList<CachedImage> frameCache_;
     QByteArray cachedFrame_;
     Target cachedTarget_;
     qint64 cachedMs_ = -1;
