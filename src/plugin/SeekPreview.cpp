@@ -324,13 +324,12 @@ bool SeekPreview::skipCandidate(const QString& title) const {
         if (title.trimmed().compare(word, Qt::CaseInsensitive) == 0) return true;
     return false;
 }
-void SeekPreview::armOfflineSkip(bool enabled) {
-    offlineSkipArmed_ = enabled;
-    // Do not clear attempts when toggling: no repeated seeks within a file.
+void SeekPreview::configureAutoSkip(bool enabled) {
+    autoSkipEnabled_ = enabled;
 }
-qint64 SeekPreview::takeOfflineSkip(qint64 positionMs, bool permitted) {
-    if (!permitted) { offlineSkipArmed_ = false; return -1; }
-    if (!offlineSkipArmed_ || !chapterEnabled_ || positionMs < 0 || chapters_.isEmpty()) return -1;
+qint64 SeekPreview::takeAutoSkip(qint64 positionMs, bool permitted) {
+    if (!permitted || !autoSkipEnabled_ || positionMs < 0 || chapters_.isEmpty()) return -1;
+    if (skipCooldown_.isValid() && skipCooldown_.elapsed() < 1500) return -1;
     const Target t = readTarget_();
     if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs || t.durationMs <= 0) return -1;
     for (int i = 0; i < chapters_.size(); ++i) {
@@ -339,18 +338,16 @@ qint64 SeekPreview::takeOfflineSkip(qint64 positionMs, bool permitted) {
         const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
         if (positionMs < start || positionMs >= end || !skipCandidate(ch.title) || attemptedChapters_.contains(i)) continue;
         attemptedChapters_.append(i);
-        // Offline prototype only: never seek to EOF or beyond; never retry.
         const qint64 target = static_cast<qint64>(std::ceil(end));
+        // Preserve the tested seek path; tail handling needs a separate EOF test.
         if (target <= positionMs || target >= t.durationMs - 1000) return -1;
-        // Single shot: the operator must re-arm for the next experiment.
-        offlineSkipArmed_ = false;
+        skipCooldown_.start();
         return target;
     }
     return -1;
 }
 void SeekPreview::clearChapters() {
     attemptedChapters_.clear();
-    offlineSkipArmed_ = false;
     chapterPoll_.stop();
     chapterDecode_.reset();
     chapterTarget_ = {};
@@ -358,7 +355,7 @@ void SeekPreview::clearChapters() {
     if (chapterMarkers_) chapterMarkers_({});
 }
 void SeekPreview::updateChapters() {
-    if (!chapterEnabled_ || !slider_ || !slider_->isVisible()) return;
+    if ((!chapterEnabled_ && !autoSkipEnabled_) || !slider_ || (!slider_->isVisible() && !autoSkipEnabled_)) return;
     const Target t = readTarget_();
     if (t.path == chapterTarget_.path && t.durationMs == chapterTarget_.durationMs) return;
     clearChapters();
@@ -374,7 +371,7 @@ void SeekPreview::updateChapters() {
 void SeekPreview::pollChapters() {
     if (!chapterDecode_) { chapterPoll_.stop(); return; }
     const Target t = readTarget_();
-    if (!chapterEnabled_ || !slider_ || !slider_->isVisible() ||
+    if ((!chapterEnabled_ && !autoSkipEnabled_) || !slider_ || (!slider_->isVisible() && !autoSkipEnabled_) ||
         t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) {
         clearChapters();
         return;
