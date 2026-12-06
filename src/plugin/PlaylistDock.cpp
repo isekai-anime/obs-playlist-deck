@@ -149,6 +149,10 @@ public:
         return QStyle::sliderValueFromPosition(minimum(), maximum(), pixel, span, opt.upsideDown);
     }
 
+    void setChapterMarkers(const QList<QPair<int, QString>>& markers) {
+        chapterMarkers_ = markers;
+        update();
+    }
     void clearPending() { pending_.invalidate(); }
     void expectPosition(long long target) {
         target_ = target;
@@ -165,6 +169,24 @@ public:
     }
 
 protected:
+    void paintEvent(QPaintEvent* event) override {
+        QSlider::paintEvent(event);
+        if (chapterMarkers_.isEmpty()) return;
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+        const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+        const int span = groove.width() - handle.width();
+        if (span <= 0) return;
+        QPainter painter(this);
+        painter.setPen(QPen(palette().color(QPalette::Text), 1));
+        for (const auto& marker : chapterMarkers_) {
+            const int x = groove.left() + handle.width() / 2 +
+                QStyle::sliderPositionFromValue(minimum(), maximum(), marker.first, span, opt.upsideDown);
+            if (marker.first > 0 && marker.first < 1000 && !handle.contains(QPoint(x, groove.center().y())))
+                painter.drawLine(x, groove.top(), x, groove.bottom());
+        }
+    }
     bool event(QEvent* event) override {
         if (dragging_ && (event->type() == QEvent::UngrabMouse ||
                           event->type() == QEvent::WindowDeactivate ||
@@ -236,6 +258,7 @@ private:
                                                           pixel, span, opt.upsideDown));
     }
 
+    QList<QPair<int, QString>> chapterMarkers_;
     bool dragging_ = false;
     int offset_ = 0;
     QElapsedTimer pending_;
@@ -716,7 +739,7 @@ PlaylistDock::~PlaylistDock() {
 void PlaylistDock::shutdown() {
     if (obsShutdown_) return;
     obsShutdown_ = true;
-    if (seekPreview_) seekPreview_->cancel();
+    if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
     saveSettings();
     restoreTransition(); // never leave OBS on a transition this plugin chose
@@ -740,7 +763,7 @@ void PlaylistDock::shutdown() {
 }
 
 void PlaylistDock::releaseSource() {
-    if (seekPreview_) seekPreview_->cancel();
+    if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     engine_.cancelQueuedNext();
     engine_.cancelStage(); // a staged clip must not outlive the source it was for
     // Keep the user's choice across the collection swap so it is restored when
@@ -859,7 +882,7 @@ void PlaylistDock::showEvent(QShowEvent* event) {
 }
 
 void PlaylistDock::hideEvent(QHideEvent* event) {
-    if (seekPreview_) seekPreview_->cancel();
+    if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     QWidget::hideEvent(event);
     if (uiTimer_) uiTimer_->stop();
 }
@@ -980,7 +1003,7 @@ void PlaylistDock::buildUi() {
     seek_->setToolTip(T("Card.Progress"));
     auto* seekSlider = static_cast<SeekSlider*>(seek_);
     seekPreview_ = new SeekPreview(seekSlider, [this]() -> SeekPreview::Target {
-        if (obsShutdown_ || !settings_.seekPreviewEnabled || !controller_.isBound() ||
+        if (obsShutdown_ || !controller_.isBound() ||
             (!controller_.isPlaying() && !controller_.isPaused())) return {};
         const auto* item = playlist_.current();
         if (!item) return {};
@@ -991,6 +1014,8 @@ void PlaylistDock::buildUi() {
         return duration > 0 ? SeekPreview::Target{path, duration} : SeekPreview::Target{};
     }, [seekSlider](int x) { return seekSlider->previewValueAt(x); });
     seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
+    seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
+        [seekSlider](const QList<QPair<int, QString>>& markers) { seekSlider->setChapterMarkers(markers); });
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
     seekRow->setSpacing(0);
@@ -1553,7 +1578,10 @@ void PlaylistDock::playIndex(int row) {
 // remote event and the redraw all follow from that, rather than being repeated
 // at every call site the way they were when the dock did the deciding itself.
 void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
-    if (seekPreview_) seekPreview_->cancel();
+    if (seekPreview_) {
+        seekPreview_->cancel();
+        if (result.outcome != pld::PlaybackOutcome::Nothing) seekPreview_->clearChapters();
+    }
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     const int row = result.index;
 
@@ -2908,7 +2936,7 @@ void PlaylistDock::onTick() {
 }
 
 void PlaylistDock::onSourceChanged(int) {
-    if (seekPreview_) seekPreview_->cancel();
+    if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     // The name lives in the item data, not the text: index 0 is the "no source
     // configured" placeholder, whose data is deliberately empty.
@@ -3248,7 +3276,10 @@ void PlaylistDock::onOpenSettings() {
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
     settings_ = edited;
-    if (seekPreview_) seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
+    if (seekPreview_) {
+        seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
+        seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
+    }
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
     else applyFont(settings_.playlistFont, settings_.playlistFontSize);
