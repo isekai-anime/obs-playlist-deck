@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QList>
@@ -29,6 +30,7 @@ public:
     using ChapterMarkers = std::function<void(const QList<QPair<int, QString>>&)>;
     void configureChapters(bool enabled, ChapterMarkers markers = {});
     void clearChapters();
+    void setChapterSkipWords(const QString& words);
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 private:
@@ -44,6 +46,8 @@ private:
     QPointer<QLabel> popup_;
     TargetReader readTarget_;
     ValueAt valueAt_;
+    QString chapterText(qint64 ms, bool range) const;
+    QStringList skipWords_;
     void updateChapters();
     void pollChapters();
     ChapterMarkers chapterMarkers_;
