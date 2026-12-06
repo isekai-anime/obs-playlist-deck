@@ -44,6 +44,7 @@ public:
 
     DeckSettings result() const;
     int selectedTab() const;
+    bool offlineSkipRequested() const;
 
 signals:
     void playlistFontPreview(const QString& family, int size);
@@ -59,6 +60,7 @@ private:
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;
     QCheckBox* chapterMarkers_ = nullptr;
+    QCheckBox* offlineSkip_ = nullptr;
     QLineEdit* chapterSkipWords_ = nullptr;
     QCheckBox* seekPreview_ = nullptr;
     QComboBox* seekPreviewWidth_ = nullptr;
