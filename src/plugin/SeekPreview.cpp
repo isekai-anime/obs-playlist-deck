@@ -16,6 +16,10 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <cmath>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -87,14 +91,27 @@ struct SeekPreview::Decode {
     Handle process;
     Handle job;
     int expected = 0;
+    bool chapterMode = false;
+    PTP_TIMER deadline = nullptr;
+    ~Decode() {
+        if (deadline) {
+            SetThreadpoolTimer(deadline, nullptr, 0, 0);
+            WaitForThreadpoolTimerCallbacks(deadline, TRUE);
+            CloseThreadpoolTimer(deadline);
+        }
+    }
+    static void CALLBACK expire(PTP_CALLBACK_INSTANCE, PVOID context, PTP_TIMER) {
+        TerminateJobObject(static_cast<HANDLE>(context), 1);
+    }
     QElapsedTimer elapsed;
-    bool start(const QString& input, qint64 ms, int w, int h) {
-        if (!enoughMemory() || (w != 240 && w != 320 && w != 400) || h != w * 9 / 16)
+    bool start(const QString& input, qint64 ms, int w, int h, bool chapters = false) {
+        chapterMode = chapters;
+        if (!enoughMemory() || (!chapters && ((w != 240 && w != 320 && w != 400) || h != w * 9 / 16)))
             return false;
-        const QString exe = QStringLiteral("C:\\yt-dlp\\ffmpeg.exe");
+        const QString exe = chapters ? QStringLiteral("C:\\yt-dlp\\ffprobe.exe") : QStringLiteral("C:\\yt-dlp\\ffmpeg.exe");
         const QString path = QDir::toNativeSeparators(input);
         if (!localFile(exe) || !localFile(path)) return false;
-        expected = w * h * 3;
+        expected = chapters ? 128 * 1024 : w * h * 3;
         bytes.reserve(expected);
 
         // The same name serializes preview requests across OBS instances.
@@ -160,7 +177,7 @@ struct SeekPreview::Decode {
             return false;
 
         const QString filter = QStringLiteral("scale=%1:%2:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=rgb24,pad=%1:%2:(ow-iw)/2:(oh-ih)/2:black").arg(w).arg(h);
-        const QString command = QStringLiteral("\"C:\\yt-dlp\\ffmpeg.exe\" -nostdin -hide_banner -loglevel error -nostats -max_alloc 67108864 -filter_threads 1 -filter_complex_threads 1 -hwaccel none -threads 1 -max_pixels 8294400 -probesize 5000000 -analyzeduration 2000000 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,flv -ss %1 -i \"%2\" -map 0:v:0 -an -sn -dn -frames:v 1 -vf \"%3\" -threads 1 -c:v rawvideo -pix_fmt rgb24 -f rawvideo pipe:1")
+        const QString command = chapters ? QStringLiteral("\"%1\" -v error -max_alloc 16777216 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2 -nofind_stream_info -probesize 1048576 -show_chapters -show_entries chapter=start,end,time_base:chapter_tags=title -of json -i \"%2\"").arg(exe, path) : QStringLiteral("\"C:\\yt-dlp\\ffmpeg.exe\" -nostdin -hide_banner -loglevel error -nostats -max_alloc 67108864 -filter_threads 1 -filter_complex_threads 1 -hwaccel none -threads 1 -max_pixels 8294400 -probesize 5000000 -analyzeduration 2000000 -protocol_whitelist file,pipe -format_whitelist matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,flv -ss %1 -i \"%2\" -map 0:v:0 -an -sn -dn -frames:v 1 -vf \"%3\" -threads 1 -c:v rawvideo -pix_fmt rgb24 -f rawvideo pipe:1")
             .arg(QString::number(ms / 1000.0, 'f', 3), path, filter);
         std::wstring cmd = command.toStdWString();
         const std::wstring app = exe.toStdWString();
@@ -172,8 +189,19 @@ struct SeekPreview::Decode {
         process.reset(pi.hProcess);
         Handle thread(pi.hThread);
         BOOL inJob = FALSE;
-        if (!IsProcessInJob(process.h, job.h, &inJob) || !inJob || !enoughMemory() ||
-            ResumeThread(thread.h) != 1) {
+        if (!IsProcessInJob(process.h, job.h, &inJob) || !inJob || !enoughMemory()) {
+            TerminateProcess(process.h, 1);
+            return false;
+        }
+        if (chapters) {
+            deadline = CreateThreadpoolTimer(&Decode::expire, job.h, nullptr);
+            if (!deadline) { TerminateProcess(process.h, 1); return false; }
+            LARGE_INTEGER relative{};
+            relative.QuadPart = -static_cast<LONGLONG>(kWallMs) * 10000;
+            FILETIME due{relative.LowPart, static_cast<DWORD>(relative.HighPart)};
+            SetThreadpoolTimer(deadline, &due, 0, 0);
+        }
+        if (ResumeThread(thread.h) != 1) {
             TerminateProcess(process.h, 1);
             return false;
         }
@@ -202,17 +230,19 @@ struct SeekPreview::Decode {
         }
         if (state == WAIT_TIMEOUT) return Result::Pending;
         DWORD code = 1;
-        return GetExitCodeProcess(process.h, &code) && code == 0 && bytes.size() == expected
+        return GetExitCodeProcess(process.h, &code) && code == 0 && (chapterMode ? !bytes.isEmpty() : bytes.size() == expected)
             ? Result::Ready : Result::Failed;
     }
 #else
-    bool start(const QString&, qint64, int, int) { return false; }
+    bool start(const QString&, qint64, int, int, bool = false) { return false; }
     Result poll() { return Result::Failed; }
 #endif
 };
 
 SeekPreview::SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt valueAt)
     : QObject(slider), slider_(slider), readTarget_(std::move(readTarget)), valueAt_(std::move(valueAt)) {
+    chapterPoll_.setInterval(50);
+    connect(&chapterPoll_, &QTimer::timeout, this, &SeekPreview::pollChapters);
     debounce_.setSingleShot(true);
     poll_.setInterval(kPollMs);
     connect(&debounce_, &QTimer::timeout, this, &SeekPreview::startRequest);
@@ -223,6 +253,8 @@ SeekPreview::SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt value
     });
 }
 SeekPreview::~SeekPreview() {
+    chapterPoll_.stop();
+    chapterDecode_.reset();
     cancel();
     if (popup_) delete popup_.data();
 }
@@ -255,7 +287,77 @@ bool SeekPreview::sameTarget() const {
     const Target t = readTarget_();
     return t.path == request_.path && t.durationMs == request_.durationMs;
 }
+void SeekPreview::configureChapters(bool enabled, ChapterMarkers markers) {
+    if (markers) chapterMarkers_ = std::move(markers);
+    if (chapterEnabled_ == enabled) return;
+    chapterEnabled_ = enabled;
+    clearChapters();
+}
+void SeekPreview::clearChapters() {
+    chapterPoll_.stop();
+    chapterDecode_.reset();
+    chapterTarget_ = {};
+    chapters_.clear();
+    if (chapterMarkers_) chapterMarkers_({});
+}
+void SeekPreview::updateChapters() {
+    if (!chapterEnabled_ || !slider_ || !slider_->isVisible()) return;
+    const Target t = readTarget_();
+    if (t.path == chapterTarget_.path && t.durationMs == chapterTarget_.durationMs) return;
+    clearChapters();
+    if (t.path.isEmpty() || t.durationMs <= 0) return;
+    chapterTarget_ = t; // one attempt per target, never retry automatically
+    chapterDecode_ = std::make_unique<Decode>();
+    if (!chapterDecode_->start(t.path, 0, 0, 0, true)) {
+        chapterDecode_.reset();
+        return;
+    }
+    chapterPoll_.start();
+}
+void SeekPreview::pollChapters() {
+    if (!chapterDecode_) { chapterPoll_.stop(); return; }
+    const Target t = readTarget_();
+    if (!chapterEnabled_ || !slider_ || !slider_->isVisible() ||
+        t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) {
+        clearChapters();
+        return;
+    }
+    const auto result = chapterDecode_->poll();
+    if (result == Decode::Result::Pending) return;
+    const QByteArray bytes = result == Decode::Result::Ready ? chapterDecode_->bytes : QByteArray{};
+    chapterPoll_.stop();
+    chapterDecode_.reset();
+    if (bytes.isEmpty()) return;
+    QJsonParseError error{};
+    const auto doc = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) return;
+    const auto array = doc.object().value(QStringLiteral("chapters")).toArray();
+    if (array.size() > 256) return;
+    QList<Chapter> parsed;
+    QList<QPair<int, QString>> markers;
+    long double previousEnd = 0;
+    for (const auto& value : array) {
+        const auto o = value.toObject();
+        const auto base = o.value(QStringLiteral("time_base")).toString().split(QLatin1Char('/'));
+        if (base.size() != 2) return;
+        bool nOk = false, dOk = false;
+        const int n = base[0].toInt(&nOk), d = base[1].toInt(&dOk);
+        const qint64 start = o.value(QStringLiteral("start")).toInteger(-1);
+        const qint64 end = o.value(QStringLiteral("end")).toInteger(-1);
+        if (!nOk || !dOk || n <= 0 || d <= 0 || start < 0 || end <= start) return;
+        const long double a = static_cast<long double>(start) * n * 1000 / d;
+        const long double b = static_cast<long double>(end) * n * 1000 / d;
+        if (a < previousEnd || a >= t.durationMs || b > static_cast<long double>(t.durationMs) + 1) return;
+        previousEnd = b;
+        const QString title = o.value(QStringLiteral("tags")).toObject().value(QStringLiteral("title")).toString().left(256);
+        parsed.append(Chapter{start, end, n, d, title});
+        markers.append(qMakePair(qBound(0, static_cast<int>(std::llround(a * 1000 / t.durationMs)), 1000), title));
+    }
+    chapters_ = std::move(parsed);
+    if (chapterMarkers_) chapterMarkers_(markers);
+}
 void SeekPreview::validateTarget() {
+    updateChapters();
     if (!hovering_) return;
     if (!slider_ || !slider_->isVisible() ||
         !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos())) ||
