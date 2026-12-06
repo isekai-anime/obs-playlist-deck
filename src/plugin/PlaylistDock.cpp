@@ -882,9 +882,9 @@ void PlaylistDock::showEvent(QShowEvent* event) {
 }
 
 void PlaylistDock::hideEvent(QHideEvent* event) {
-    if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
+    if (seekPreview_) { seekPreview_->cancel(); if (!settings_.chapterAutoSkip) seekPreview_->clearChapters(); }
     QWidget::hideEvent(event);
-    if (uiTimer_) uiTimer_->stop();
+    if (uiTimer_ && !settings_.chapterAutoSkip) uiTimer_->stop();
 }
 
 // ---- UI ------------------------------------------------------------------
@@ -1017,6 +1017,7 @@ void PlaylistDock::buildUi() {
     seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
         [seekSlider](const QList<QPair<int, bool>>& markers) { seekSlider->setChapterMarkers(markers); });
     seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
+    seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
     seekRow->setSpacing(0);
@@ -2893,15 +2894,15 @@ void PlaylistDock::onTick() {
     if (seekPreview_) {
         seekPreview_->validateTarget();
         const bool offline = !obsShutdown_ && !obs_frontend_streaming_active() && !obs_frontend_recording_active() && !obs_frontend_replay_buffer_active() && !obs_frontend_virtualcam_active();
-        if (!offline) seekPreview_->armOfflineSkip(false);
         if (offline && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
-            const qint64 target = seekPreview_->takeOfflineSkip(controller_.currentTimeMs(), true);
+            const qint64 target = seekPreview_->takeAutoSkip(controller_.currentTimeMs(), true);
             if (target >= 0) {
-                blog(LOG_INFO, "[obs-playlist-deck] OFFLINE prototype skip to %lld ms", static_cast<long long>(target));
+                blog(LOG_INFO, "[obs-playlist-deck] OFFLINE chapter skip to %lld ms", static_cast<long long>(target));
                 if (controller_.seekMs(target)) static_cast<SeekSlider*>(seek_)->expectPosition(target);
             }
         }
     }
+    if (!isVisible()) return;
     updateNowPlayingTitle();
     checkSchedule();
     // Only show progress for a clip this session has actually selected. Without
@@ -3296,7 +3297,7 @@ void PlaylistDock::onOpenSettings() {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
         seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
         seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
-        seekPreview_->armOfflineSkip(dlg.offlineSkipRequested() && !obs_frontend_streaming_active() && !obs_frontend_recording_active() && !obs_frontend_replay_buffer_active() && !obs_frontend_virtualcam_active());
+        seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     }
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
