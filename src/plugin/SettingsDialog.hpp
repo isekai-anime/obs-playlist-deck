@@ -54,6 +54,7 @@ private:
     QCheckBox* probe_ = nullptr;
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;
+    QCheckBox* chapterMarkers_ = nullptr;
     QCheckBox* seekPreview_ = nullptr;
     QComboBox* seekPreviewWidth_ = nullptr;
     QComboBox* seekPreviewDelay_ = nullptr;
