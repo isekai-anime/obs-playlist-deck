@@ -35,7 +35,7 @@
 #include <vector>
 
 namespace {
-constexpr int kPollMs = 30;
+constexpr int kPollMs = 10;
 constexpr int kMoveDelayMs = 0;
 constexpr int kMinLaunchIntervalMs = 500;
 constexpr int kWallMs = 2500;
@@ -148,7 +148,7 @@ struct SeekPreview::Decode {
 
         SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE r = nullptr, wpipe = nullptr;
-        if (!CreatePipe(&r, &wpipe, &sa, 65536)) return false;
+        if (!CreatePipe(&r, &wpipe, &sa, static_cast<DWORD>(qMax(65536, expected)))) return false;
         output.reset(r);
         Handle writer(wpipe);
         if (!SetHandleInformation(output.h, HANDLE_FLAG_INHERIT, 0)) return false;
@@ -201,7 +201,7 @@ struct SeekPreview::Decode {
             TerminateProcess(process.h, 1);
             return false;
         }
-        if (chapters) {
+        {
             deadline = CreateThreadpoolTimer(&Decode::expire, job.h, nullptr);
             if (!deadline) { TerminateProcess(process.h, 1); return false; }
             LARGE_INTEGER relative{};
@@ -276,7 +276,7 @@ void SeekPreview::configure(bool enabled, int width, int delayMs) {
     Q_UNUSED(enabled);
 #endif
     width_ = (width == 240 || width == 400) ? width : 320;
-    delayMs_ = qBound(200, delayMs, 2000);
+    delayMs_ = qBound(100, delayMs, 2000);
     if (slider_) slider_->setMouseTracking(enabled_);
 }
 void SeekPreview::stopDecode() {
@@ -402,7 +402,7 @@ void SeekPreview::pollChapters() {
     const QByteArray bytes = result == Decode::Result::Ready ? chapterDecode_->bytes : QByteArray{};
     chapterPoll_.stop();
     chapterDecode_.reset();
-    if (hovering_ && !decode_) debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
+    if (hovering_ && !decode_) { if (!debounce_.isActive()) debounce_.start(0); }
     if (bytes.isEmpty()) return;
     QJsonParseError error{};
     const auto doc = QJsonDocument::fromJson(bytes, &error);
@@ -517,7 +517,6 @@ void SeekPreview::startRequest() {
     if (!enabled_ || !hovering_ || !slider_ || !slider_->isVisible() ||
         !slider_->rect().contains(slider_->mapFromGlobal(QCursor::pos()))) { cancel(); return; }
     if (decode_) return;
-    if (chapterDecode_) { debounce_.start(kWallMs); return; }
     const Target wanted = readTarget_();
     if (wanted.path.isEmpty() || wanted.durationMs <= 0) { cancel(); return; }
     const qint64 wantedMs = wanted.durationMs / 1000 * value_ + (wanted.durationMs % 1000) * value_ / 1000;
@@ -527,6 +526,7 @@ void SeekPreview::startRequest() {
             request_ = wanted; requestedMs_ = wantedMs; activated_ = true; showFrame(entry.bytes); return;
         }
     } else frameCache_.clear();
+    if (chapterDecode_) return; // pollChapters resumes the latest request
     if (lastLaunch_.isValid() && lastLaunch_.elapsed() < kMinLaunchIntervalMs) {
         debounce_.start(qMax(1, kMinLaunchIntervalMs - static_cast<int>(lastLaunch_.elapsed())));
         return;
