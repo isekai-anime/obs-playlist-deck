@@ -183,7 +183,7 @@ protected:
             painter.setPen(QPen(marker.second ? QColor(255, 183, 77) : palette().color(QPalette::Text), 2, Qt::SolidLine, Qt::FlatCap));
             const int x = groove.left() + handle.width() / 2 +
                 QStyle::sliderPositionFromValue(minimum(), maximum(), marker.first, span, opt.upsideDown);
-            if (marker.first > 0 && marker.first < 1000 && !handle.contains(QPoint(x, groove.center().y())))
+            if (marker.first > 0 && marker.first < 1000 && qAbs(x - handle.center().x()) > 2)
                 painter.drawLine(x, groove.center().y() - 3, x, groove.center().y() + 4);
         }
     }
@@ -209,7 +209,7 @@ protected:
         const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt,
                                                      QStyle::SC_SliderHandle, this);
         const QPoint p = event->position().toPoint();
-        offset_ = handle.contains(p) ? p.x() - handle.left() : handle.width() / 2;
+        offset_ = handle.width() / 2; // direct click, including immediately beside the handle
         clearPending();
         dragging_ = true;
         setSliderDown(true);
@@ -1016,7 +1016,7 @@ void PlaylistDock::buildUi() {
     seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
     seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
         [seekSlider](const QList<QPair<int, bool>>& markers) { seekSlider->setChapterMarkers(markers); });
-    seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
+    seekPreview_->setChapterSkipWords(settings_.chapterSkipWords, settings_.chapterPartialMatch);
     seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
@@ -2893,11 +2893,10 @@ void PlaylistDock::onTick() {
     if (!seek_) return;
     if (seekPreview_) {
         seekPreview_->validateTarget();
-        const bool offline = !obsShutdown_ && !obs_frontend_streaming_active() && !obs_frontend_recording_active() && !obs_frontend_replay_buffer_active() && !obs_frontend_virtualcam_active();
-        if (offline && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
+        if (!obsShutdown_ && settings_.chapterAutoSkip && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
             const qint64 target = seekPreview_->takeAutoSkip(controller_.currentTimeMs(), true);
             if (target >= 0) {
-                blog(LOG_INFO, "[obs-playlist-deck] OFFLINE chapter skip to %lld ms", static_cast<long long>(target));
+                blog(LOG_INFO, "[obs-playlist-deck] chapter skip to %lld ms", static_cast<long long>(target));
                 if (controller_.seekMs(target)) static_cast<SeekSlider*>(seek_)->expectPosition(target);
             }
         }
@@ -3296,7 +3295,7 @@ void PlaylistDock::onOpenSettings() {
     if (seekPreview_) {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
         seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
-        seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
+        seekPreview_->setChapterSkipWords(settings_.chapterSkipWords, settings_.chapterPartialMatch);
         seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     }
     saveSettings();
