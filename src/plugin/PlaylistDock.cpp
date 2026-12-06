@@ -926,7 +926,7 @@ void PlaylistDock::buildUi() {
         b->setIconSize(QSize(kIconPx, kIconPx));
         b->setFixedSize(kButtonPx, kButtonPx);
         b->setProperty("pldIcon", true);
-        b->setCursor(Qt::PointingHandCursor);
+        b->setCursor(Qt::ArrowCursor);
         iconButtons_.append({QPointer<QPushButton>(b), icon});
         return b;
     };
