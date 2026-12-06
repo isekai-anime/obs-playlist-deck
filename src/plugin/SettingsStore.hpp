@@ -38,6 +38,7 @@ struct DeckSettings {
     int settingsTab = 0;
     bool chapterMarkersEnabled = false;
     bool chapterAutoSkip = false;
+    bool chapterPartialMatch = false;
     QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending");
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
