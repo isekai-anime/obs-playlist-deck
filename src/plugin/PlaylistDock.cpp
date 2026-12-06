@@ -11,6 +11,7 @@
 #include "Schedule.hpp"
 #include "SceneSwitch.hpp"
 #include "SettingsDialog.hpp"
+#include "SeekPreview.hpp"
 #include "UpdateChecker.hpp"
 #include "VendorBridge.hpp"
 #include "Version.hpp"
@@ -129,6 +130,17 @@ QString listDuration(long long ms) {
 class SeekSlider final : public QSlider {
 public:
     explicit SeekSlider(QWidget* parent = nullptr) : QSlider(Qt::Horizontal, parent) {}
+
+    int previewValueAt(int x) const {
+        QStyleOptionSlider opt;
+        initStyleOption(&opt);
+        const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+        const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+        const int span = groove.width() - handle.width();
+        if (span <= 0) return -1;
+        const int pixel = qBound(0, x - handle.width() / 2 - groove.left(), span);
+        return QStyle::sliderValueFromPosition(minimum(), maximum(), pixel, span, opt.upsideDown);
+    }
 
     void clearPending() { pending_.invalidate(); }
     void expectPosition(long long target) {
@@ -585,6 +597,7 @@ PlaylistDock::~PlaylistDock() {
 void PlaylistDock::shutdown() {
     if (obsShutdown_) return;
     obsShutdown_ = true;
+    if (seekPreview_) seekPreview_->cancel();
     saveSettings();
     restoreTransition(); // never leave OBS on a transition this plugin chose
     // Flush a debounced write rather than losing the last edits, and keep one
@@ -607,6 +620,7 @@ void PlaylistDock::shutdown() {
 }
 
 void PlaylistDock::releaseSource() {
+    if (seekPreview_) seekPreview_->cancel();
     engine_.cancelStage(); // a staged clip must not outlive the source it was for
     // Keep the user's choice across the collection swap so it is restored when
     // they switch back to the collection that owns this source.
@@ -724,6 +738,7 @@ void PlaylistDock::showEvent(QShowEvent* event) {
 }
 
 void PlaylistDock::hideEvent(QHideEvent* event) {
+    if (seekPreview_) seekPreview_->cancel();
     QWidget::hideEvent(event);
     if (uiTimer_) uiTimer_->stop();
 }
@@ -836,6 +851,19 @@ void PlaylistDock::buildUi() {
     seek_->setValue(0);
     seek_->setAccessibleName(T("Card.Progress"));
     seek_->setToolTip(T("Card.Progress"));
+    auto* seekSlider = static_cast<SeekSlider*>(seek_);
+    seekPreview_ = new SeekPreview(seekSlider, [this]() -> SeekPreview::Target {
+        if (obsShutdown_ || !settings_.seekPreviewEnabled || !controller_.isBound() ||
+            (!controller_.isPlaying() && !controller_.isPaused())) return {};
+        const auto* item = playlist_.current();
+        if (!item) return {};
+        const QString path = QString::fromStdString(controller_.currentFile());
+        if (path.isEmpty() || QDir::cleanPath(path).compare(QDir::cleanPath(QString::fromStdString(item->path)), Qt::CaseInsensitive) != 0)
+            return {};
+        const qint64 duration = controller_.currentDurationMs();
+        return duration > 0 ? SeekPreview::Target{path, duration} : SeekPreview::Target{};
+    }, [seekSlider](int x) { return seekSlider->previewValueAt(x); });
+    seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
     seekRow->setSpacing(0);
@@ -1384,6 +1412,7 @@ void PlaylistDock::playIndex(int row) {
 // remote event and the redraw all follow from that, rather than being repeated
 // at every call site the way they were when the dock did the deciding itself.
 void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
+    if (seekPreview_) seekPreview_->cancel();
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     const int row = result.index;
 
@@ -2487,6 +2516,7 @@ void PlaylistDock::onPrev() { applyPlayback(engine_.prev()); }
 
 void PlaylistDock::onTick() {
     if (!seek_) return;
+    if (seekPreview_) seekPreview_->validateTarget();
     checkSchedule();
     // Only show progress for a clip this session has actually selected. Without
     // this, on startup the bound media source still holds the file from the
@@ -2532,6 +2562,7 @@ void PlaylistDock::onTick() {
 }
 
 void PlaylistDock::onSourceChanged(int) {
+    if (seekPreview_) seekPreview_->cancel();
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     // The name lives in the item data, not the text: index 0 is the "no source
     // configured" placeholder, whose data is deliberately empty.
@@ -2811,6 +2842,7 @@ void PlaylistDock::applyLocaleAndRebuild() {
 }
 
 void PlaylistDock::onOpenSettings() {
+    if (seekPreview_) seekPreview_->cancel();
     SettingsDialog dlg(settings_, this);
     const auto applyFont = [this](const QString& family, int size) {
         if (!list_) return;
@@ -2870,6 +2902,7 @@ void PlaylistDock::onOpenSettings() {
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
     settings_ = edited;
+    if (seekPreview_) seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
     else applyFont(settings_.playlistFont, settings_.playlistFontSize);
