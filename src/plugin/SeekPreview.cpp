@@ -110,6 +110,10 @@ struct SeekPreview::Decode {
             return false;
         const QString exe = chapters ? QStringLiteral("C:\\yt-dlp\\ffprobe.exe") : QStringLiteral("C:\\yt-dlp\\ffmpeg.exe");
         const QString path = QDir::toNativeSeparators(input);
+        if (chapters) {
+            const QString suffix = QFileInfo(path).suffix().toLower();
+            if (suffix != QStringLiteral("mkv") && suffix != QStringLiteral("mp4")) return false;
+        }
         if (!localFile(exe) || !localFile(path)) return false;
         expected = chapters ? 128 * 1024 : w * h * 3;
         bytes.reserve(expected);
