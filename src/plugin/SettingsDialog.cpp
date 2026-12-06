@@ -99,6 +99,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     };
 
     auto* tabs = new QTabWidget();
+    tabs_ = tabs;
     tabs->setUsesScrollButtons(true);
     auto page = [&](const QString& title) {
         auto* body = new QWidget();
@@ -284,6 +285,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 8);
     outer->setSpacing(6);
+    tabs->setCurrentIndex(qBound(0, current.settingsTab, tabs->count() - 1));
     outer->addWidget(tabs, 1);
     auto* buttonRow = new QHBoxLayout();
     buttonRow->setContentsMargins(12, 0, 12, 0);
@@ -291,8 +293,11 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     outer->addLayout(buttonRow);
 }
 
+int SettingsDialog::selectedTab() const { return tabs_ ? tabs_->currentIndex() : 0; }
+
 DeckSettings SettingsDialog::result() const {
     DeckSettings out = base_;
+    out.settingsTab = selectedTab();
     out.playlistFont = playlistFont_->currentFont().family();
     out.playlistFontSize = playlistFontSize_->value();
     out.enableProbe = probe_->isChecked();
