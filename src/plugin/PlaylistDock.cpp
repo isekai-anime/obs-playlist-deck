@@ -281,6 +281,47 @@ private:
 
 // Only the now-playing filename scrolls; no timer runs for a short title,
 // a paused/stopped source, or an invisible widget.
+// Small filled playback glyph, painted only when its state changes.
+class NowPlayingStateLabel final : public QLabel {
+public:
+    explicit NowPlayingStateLabel(QWidget* parent = nullptr) : QLabel(parent) {}
+    void setPlayingState(int state) {
+        if (state_ == state) return;
+        state_ = state;
+        update();
+    }
+    QSize sizeHint() const override {
+        const QSize hint = QLabel::sizeHint();
+        return QSize(hint.width() + (text().isEmpty() ? 0 : 16), hint.height());
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        if (text().isEmpty()) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRect r = contentsRect();
+        const qreal y = r.center().y() - 5.0;
+        const qreal x = r.left() + 1.0;
+        p.setPen(Qt::NoPen);
+        p.setBrush(pld::style::accent(palette()));
+        if (state_ == 1) {
+            QPolygonF triangle;
+            triangle << QPointF(x, y) << QPointF(x + 10, y + 5.5)
+                     << QPointF(x, y + 11);
+            p.drawPolygon(triangle);
+        } else if (state_ == 2) {
+            p.drawRect(QRectF(x + 1, y, 3, 11));
+            p.drawRect(QRectF(x + 7, y, 3, 11));
+        }
+        p.setFont(font());
+        p.setPen(pld::style::accent(palette()));
+        p.drawText(r.adjusted(16, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
+    }
+private:
+    int state_ = 0;
+};
+
 class NowPlayingLabel final : public QLabel {
 public:
     explicit NowPlayingLabel(QWidget* parent = nullptr) : QLabel(parent) {
@@ -913,7 +954,7 @@ void PlaylistDock::buildUi() {
     titleFont.setBold(true);
     nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
-    nowState_ = new QLabel();
+    nowState_ = new NowPlayingStateLabel();
     nowState_->setFont(titleFont);
     nowState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     nowState_->setTextFormat(Qt::PlainText);
@@ -1448,6 +1489,7 @@ void PlaylistDock::updateNowPlayingTitle() {
                           paused ? T("Card.StatePaused") : QString();
     const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
     if (nowState_->text() != prefix) nowState_->setText(prefix);
+    static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
     const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
     if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
     const QString path = playing || paused ? QString::fromStdString(it->path) : QString();
