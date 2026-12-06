@@ -175,7 +175,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     inner->addWidget(captionLabel(T("Settings.SeekPreviewDelay")));
     seekPreviewDelay_ = new QComboBox();
     seekPreviewDelay_->setAccessibleName(T("Settings.SeekPreviewDelay"));
-    for (int ms : {500, 800, 1000, 1500, 2000})
+    for (int ms : {200, 300, 500, 800, 1000, 1500, 2000})
         seekPreviewDelay_->addItem(QString::number(ms / 1000.0, 'f', 1) + QStringLiteral(" s"), ms);
     const int previewDelayIndex = seekPreviewDelay_->findData(current.seekPreviewDelayMs);
     seekPreviewDelay_->setCurrentIndex(previewDelayIndex < 0 ? 1 : previewDelayIndex);
