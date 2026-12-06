@@ -7,6 +7,7 @@
 #include <obs-module.h>
 
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QFontComboBox>
 #include <QSpinBox>
@@ -185,6 +186,12 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     bodyCol->addWidget(group(T("Settings.ChapterMarkers"), &inner));
     inner->addWidget(option(T("Settings.ChapterMarkersEnable"), T("Settings.ChapterMarkersTip"),
                             current.chapterMarkersEnabled, &chapterMarkers_));
+    inner->addWidget(captionLabel(T("Settings.ChapterSkipWords")));
+    chapterSkipWords_ = new QLineEdit(current.chapterSkipWords);
+    chapterSkipWords_->setMaxLength(1024);
+    chapterSkipWords_->setAccessibleName(T("Settings.ChapterSkipWords"));
+    inner->addWidget(chapterSkipWords_);
+    inner->addWidget(captionLabel(T("Settings.ChapterSkipPending")));
 #endif
 
     bodyCol->addStretch(1);
@@ -292,6 +299,7 @@ DeckSettings SettingsDialog::result() const {
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
     if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
+    if (chapterSkipWords_) out.chapterSkipWords = chapterSkipWords_->text();
     if (seekPreview_) {
         out.seekPreviewEnabled = seekPreview_->isChecked();
         out.seekPreviewWidth = seekPreviewWidth_->currentData().toInt();
