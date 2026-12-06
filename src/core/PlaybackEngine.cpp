@@ -11,6 +11,7 @@ PlaybackEngine::PlaybackEngine(Playlist& playlist, IMediaTransport& transport, s
 void PlaybackEngine::setMode(EndMode mode) {
     if (mode == mode_) return;
     mode_ = mode;
+    cancelQueuedNext();
     // The bag belongs to the mode that drew it.
     shuffle_.invalidate();
 }
@@ -78,7 +79,21 @@ PlaybackResult PlaybackEngine::stageAt(int index) {
     return {PlaybackOutcome::Staged, index};
 }
 
+bool PlaybackEngine::queueNext(int index) {
+    if (index < 0 || index >= playlist_.size() || index == playlist_.currentIndex()) return false;
+    queuedNextPath_ = playlist_.items()[index].path;
+    return !queuedNextPath_.empty();
+}
+
+int PlaybackEngine::queuedNextIndex() const {
+    if (queuedNextPath_.empty()) return -1;
+    for (int i = 0; i < playlist_.size(); ++i)
+        if (i != playlist_.currentIndex() && playlist_.items()[i].path == queuedNextPath_) return i;
+    return -1;
+}
+
 PlaybackResult PlaybackEngine::play(int index) {
+    cancelQueuedNext();
     // An explicit play cancels a staged clip: the operator has just said what
     // they want on air, and it is not the one that was queued.
     cancelStage();
@@ -86,6 +101,8 @@ PlaybackResult PlaybackEngine::play(int index) {
 }
 
 PlaybackResult PlaybackEngine::next() {
+    const int queued = queuedNextIndex();
+    if (queued >= 0) return play(queued);
     const int candidate = (mode_ == EndMode::Shuffle) ? drawShuffle() : -1;
     const auto decision = decideOnNext(mode_, playlist_.size(), anchorForward(), candidate);
     if (decision.action != EndAction::Play) return {};
@@ -129,8 +146,11 @@ PlaybackResult PlaybackEngine::mediaEnded() {
     // the source report an end, and item 1 began playing.
     if (playlist_.currentIndex() < 0 && !playlist_.empty()) return {};
     const int candidate = (mode_ == EndMode::Shuffle) ? drawShuffle() : -1;
-    const auto decision =
-        decideOnEnd(mode_, playlist_.size(), playlist_.currentIndex(), candidate);
+    const int queued = queuedNextIndex();
+    cancelQueuedNext();
+    const auto decision = queued >= 0 && mode_ != EndMode::StopAtEnd
+        ? EndDecision{mode_ == EndMode::LoadNext ? EndAction::StageNext : EndAction::Play, queued}
+        : decideOnEnd(mode_, playlist_.size(), playlist_.currentIndex(), candidate);
 
     switch (decision.action) {
     case EndAction::Play:
@@ -185,6 +205,8 @@ bool PlaybackEngine::stageIsWaiting() const {
 }
 
 int PlaybackEngine::upNextIndex() const {
+    const int queued = queuedNextIndex();
+    if (queued >= 0 && mode_ != EndMode::StopAtEnd) return queued;
     if (pendingStage_ && pendingStageRow_ >= 0 && pendingStageRow_ < playlist_.size())
         return pendingStageRow_;
     if (mode_ == EndMode::Shuffle) {
@@ -198,6 +220,7 @@ int PlaybackEngine::upNextIndex() const {
 }
 
 void PlaybackEngine::playlistChanged() {
+    if (queuedNextIndex() < 0) cancelQueuedNext();
     shuffle_.invalidate();
     if (!pendingStage_) return;
     // The staged clip is found again by what it is, not by where it used to be.
