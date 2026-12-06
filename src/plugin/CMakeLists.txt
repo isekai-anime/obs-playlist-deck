@@ -40,6 +40,7 @@ add_library(obs-playlist-deck MODULE
   DeckWidgets.cpp
   SettingsDialog.cpp
   SeekPreview.cpp
+  chapter-source/ChapterSourceOutput.cpp
   ${CMAKE_SOURCE_DIR}/resources/icons.qrc
 )
 

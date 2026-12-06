@@ -2890,18 +2890,7 @@ void PlaylistDock::onPrev() { applyPlayback(engine_.prev()); }
 
 void PlaylistDock::onTick() {
     if (!seek_) return;
-    if (seekPreview_) {
-        seekPreview_->validateTarget();
-        const bool offline = !obsShutdown_ && !obs_frontend_streaming_active() && !obs_frontend_recording_active() && !obs_frontend_replay_buffer_active() && !obs_frontend_virtualcam_active();
-        if (!offline) seekPreview_->armOfflineSkip(false);
-        if (offline && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
-            const qint64 target = seekPreview_->takeOfflineSkip(controller_.currentTimeMs(), true);
-            if (target >= 0) {
-                blog(LOG_INFO, "[obs-playlist-deck] OFFLINE prototype skip to %lld ms", static_cast<long long>(target));
-                if (controller_.seekMs(target)) static_cast<SeekSlider*>(seek_)->expectPosition(target);
-            }
-        }
-    }
+    if (seekPreview_) seekPreview_->validateTarget();
     updateNowPlayingTitle();
     checkSchedule();
     // Only show progress for a clip this session has actually selected. Without
@@ -3296,7 +3285,7 @@ void PlaylistDock::onOpenSettings() {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
         seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
         seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
-        seekPreview_->armOfflineSkip(dlg.offlineSkipRequested() && !obs_frontend_streaming_active() && !obs_frontend_recording_active() && !obs_frontend_replay_buffer_active() && !obs_frontend_virtualcam_active());
+        seekPreview_->armOfflineSkip(false); // R21 never arms the R20 millisecond prototype.
     }
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();

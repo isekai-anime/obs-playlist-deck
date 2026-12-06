@@ -1,6 +1,7 @@
 add_executable(playlist-deck-tests
   test_main.cpp
   test_smoke.cpp
+  test_chapter_source.cpp
   test_playlist.cpp
   test_mediapath.cpp
   test_playlistio.cpp

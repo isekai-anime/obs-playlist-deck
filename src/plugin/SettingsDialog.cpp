@@ -193,7 +193,6 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     chapterSkipWords_->setAccessibleName(T("Settings.ChapterSkipWords"));
     inner->addWidget(chapterSkipWords_);
     inner->addWidget(captionLabel(T("Settings.ChapterSkipPending")));
-    inner->addWidget(option(T("Settings.OfflineSkip"), T("Settings.OfflineSkipTip"), false, &offlineSkip_));
 #endif
 
     bodyCol->addStretch(1);
