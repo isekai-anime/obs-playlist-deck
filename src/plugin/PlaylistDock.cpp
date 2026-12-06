@@ -43,10 +43,6 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QHelpEvent>
-#include <QToolTip>
-#include <QGuiApplication>
-#include <QScreen>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QJsonDocument>
@@ -273,22 +269,6 @@ private:
 class ItemDelegate : public QStyledItemDelegate {
 public:
     ItemDelegate(const QFont& font, QObject* parent) : QStyledItemDelegate(parent), font_(font) {}
-    bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
-                   const QStyleOptionViewItem& option, const QModelIndex& index) override {
-        if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip)
-            return QStyledItemDelegate::helpEvent(event, view, option, index);
-        const QString tip = index.data(Qt::ToolTipRole).toString();
-        if (tip.isEmpty()) { QToolTip::hideText(); return true; }
-        QPoint pos = event->globalPos() + QPoint(12, 18);
-        if (auto* screen = QGuiApplication::screenAt(event->globalPos())) {
-            const QRect bounds = screen->availableGeometry();
-            const int width = qMin(bounds.width(), QFontMetrics(QToolTip::font()).horizontalAdvance(tip) + 16);
-            pos.setX(qBound(bounds.left(), pos.x(), qMax(bounds.left(), bounds.right() - width + 1)));
-            pos.setY(qBound(bounds.top(), pos.y(), qMax(bounds.top(), bounds.bottom() - QFontMetrics(QToolTip::font()).height() - 12)));
-        }
-        QToolTip::showText(pos, tip.toHtmlEscaped().prepend(QStringLiteral("<span>")).append(QStringLiteral("</span>")), view->viewport(), option.rect);
-        return true;
-    }
     void setPlaylistFont(const QFont& font) { font_ = font; }
     void setSearch(const QString& query, int row) { search_ = query; searchRow_ = row; }
 private:
@@ -568,12 +548,12 @@ void PlaylistDock::applyPlaylistBackground() {
     // Only the viewport background is transparent: no opacity effect is
     // applied to the list widget or to the dock window itself.
     if (floating) {
-        list_->setStyleSheet(QStringLiteral("#pldList { background:transparent; }"));
+        list_->setStyleSheet(QStringLiteral("#pldList { background:transparent; } QToolTip { background-color:#F8F8F8; color:#404040; border:1px solid #B0B0B0; }"));
         viewport->setAutoFillBackground(false);
         viewport->setAttribute(Qt::WA_OpaquePaintEvent, false);
         list_->setAttribute(Qt::WA_OpaquePaintEvent, false);
     } else {
-        list_->setStyleSheet(QString());
+        list_->setStyleSheet(QStringLiteral("QToolTip { background-color:#F8F8F8; color:#404040; border:1px solid #B0B0B0; }"));
         viewport->setAutoFillBackground(true);
     }
     if (auto* col = qobject_cast<QVBoxLayout*>(root->layout()))
@@ -940,6 +920,8 @@ void PlaylistDock::buildUi() {
     model_ = new PlaylistModel(this);
     list_ = new PlaylistView();
     list_->setModel(model_);
+    // Preserve the standard delayed item tooltip; scope the PotPlayer colors to this view.
+    list_->setStyleSheet(QStringLiteral("QToolTip { background-color:#F8F8F8; color:#404040; border:1px solid #B0B0B0; }"));
     QFont listFont(settings_.playlistFont, settings_.playlistFontSize);
     listFont.setWeight(QFont::Normal);
     list_->setFont(listFont);
