@@ -2,6 +2,8 @@
 #pragma once
 // Modified 2026-12-05: explicit insertion feedback for internal reorder.
 #include <QListView>
+#include <QTimer>
+#include <QPersistentModelIndex>
 #include <QPoint>
 #include <QString>
 #include <QStringList>
@@ -30,6 +32,8 @@ signals:
 
 protected:
     bool viewportEvent(QEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
     void startDrag(Qt::DropActions supportedActions) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
@@ -45,4 +49,6 @@ private:
     QString placeholderTitle_;
     QString placeholderHint_;
     bool dropActive_ = false;
+    QTimer selectedHoverTimer_;
+    QPersistentModelIndex selectedHoverIndex_;
 };
