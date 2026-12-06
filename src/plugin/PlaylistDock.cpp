@@ -56,6 +56,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRegion>
+#include <QResizeEvent>
 #include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
@@ -276,6 +277,82 @@ private:
     QPointer<QWidget> viewport_;
     int opacity_ = 100;
     bool floating_ = false;
+};
+
+// Only the now-playing filename scrolls; no timer runs for a short title,
+// a paused/stopped source, or an invisible widget.
+class NowPlayingLabel final : public QLabel {
+public:
+    explicit NowPlayingLabel(QWidget* parent = nullptr) : QLabel(parent) {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setTextFormat(Qt::PlainText);
+        timer_.setSingleShot(true);
+        connect(&timer_, &QTimer::timeout, this, [this]() { advance(); });
+    }
+    QSize sizeHint() const override { return QSize(0, fontMetrics().lineSpacing()); }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+    void setDisplay(const QString& filename, const QString& path, bool playing) {
+        const bool changed = text() != filename || toolTip() != path;
+        const bool stateChanged = playing_ != playing;
+        if (!changed && !stateChanged) return;
+        playing_ = playing;
+        if (changed) {
+            setText(filename);
+            setToolTip(path);
+            offset_ = 0;
+        }
+        if (changed || stateChanged) restart();
+        update();
+    }
+    void suspend() { timer_.stop(); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setClipRect(contentsRect());
+        p.setFont(font());
+        p.setPen(pld::style::accent(palette()));
+        const QRect r = contentsRect();
+        p.drawText(r.left() - offset_,
+                   r.top() + (r.height() - fontMetrics().height()) / 2 + fontMetrics().ascent(),
+                   text());
+    }
+    void resizeEvent(QResizeEvent* e) override {
+        QLabel::resizeEvent(e);
+        offset_ = 0;
+        restart();
+    }
+    void showEvent(QShowEvent* e) override {
+        QLabel::showEvent(e);
+        restart();
+    }
+    void hideEvent(QHideEvent* e) override {
+        timer_.stop();
+        QLabel::hideEvent(e);
+    }
+private:
+    int overflow() const { return qMax(0, fontMetrics().horizontalAdvance(text()) - contentsRect().width()); }
+    void restart() {
+        timer_.stop();
+        offset_ = qBound(0, offset_, overflow());
+        if (playing_ && isVisible() && overflow() > 0)
+            timer_.start(2000);
+    }
+    void advance() {
+        const int end = overflow();
+        if (!playing_ || !isVisible() || end <= 0) return;
+        if (offset_ >= end) {
+            offset_ = 0;
+            update();
+            timer_.start(2000);
+            return;
+        }
+        offset_ = qMin(end, offset_ + 1);
+        update();
+        timer_.start(offset_ == end ? 2000 : 33);
+    }
+    QTimer timer_;
+    int offset_ = 0;
+    bool playing_ = false;
 };
 
 class ItemDelegate : public QStyledItemDelegate {
@@ -598,6 +675,7 @@ void PlaylistDock::shutdown() {
     if (obsShutdown_) return;
     obsShutdown_ = true;
     if (seekPreview_) seekPreview_->cancel();
+    if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
     saveSettings();
     restoreTransition(); // never leave OBS on a transition this plugin chose
     // Flush a debounced write rather than losing the last edits, and keep one
@@ -829,13 +907,19 @@ void PlaylistDock::buildUi() {
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(4, 0, 0, 0);
     titleRow->setSpacing(6);
-    auto* nowTitle = new ElidedLabel(QString());
-    nowTitle->hide();
+    auto* nowTitle = new NowPlayingLabel();
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
     titleFont.setBold(true);
     nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
+    nowState_ = new QLabel();
+    nowState_->setFont(titleFont);
+    nowState_->setFixedWidth(qMax(nowState_->fontMetrics().horizontalAdvance(T("Card.StatePlaying")),
+                                  nowState_->fontMetrics().horizontalAdvance(T("Card.StatePaused"))));
+    nowState_->setFixedHeight(nowTitle->sizeHint().height());
+    nowState_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    titleRow->addWidget(nowState_);
     nowMeta_ = new QLabel();
     nowMeta_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     // The title shortens to make room; the duration never does.
@@ -1355,6 +1439,20 @@ void PlaylistDock::updateMuteButton() {
                                        : QStringLiteral(":/icons/volume.svg")));
 }
 
+void PlaylistDock::updateNowPlayingTitle() {
+    if (!nowTitle_ || !nowState_ || obsShutdown_) return;
+    const auto* it = playlist_.current();
+    const bool playing = it && controller_.isPlaying();
+    const bool paused = it && !playing && controller_.isPaused();
+    const QString state = playing ? T("Card.StatePlaying") :
+                          paused ? T("Card.StatePaused") : QString();
+    if (nowState_->text() != state) nowState_->setText(state);
+    const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
+    if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
+    const QString path = playing || paused ? QString::fromStdString(it->path) : QString();
+    static_cast<NowPlayingLabel*>(nowTitle_)->setDisplay(QFileInfo(path).fileName(), path, playing);
+}
+
 void PlaylistDock::updateNowPlaying() {
     if (!nowTitle_) return;
 
@@ -1364,18 +1462,13 @@ void PlaylistDock::updateNowPlaying() {
     const auto schedule =
         pld::scheduleStatus(startMs, QDateTime::currentMSecsSinceEpoch(), kScheduleWarnSeconds);
 
+    updateNowPlayingTitle();
     const auto* it = playlist_.current();
     if (!it) {
-        nowTitle_->clear();
-        nowTitle_->setToolTip(QString());
-        nowTitle_->hide();
         nowMeta_->clear();
         if (seek_ && !seek_->isSliderDown()) seek_->setValue(0);
         if (timeLabel_) timeLabel_->clear();
     } else {
-        nowTitle_->setText(QFileInfo(QString::fromStdString(it->path)).fileName());
-        nowTitle_->setToolTip(QString::fromStdString(it->path));
-        nowTitle_->show();
         nowMeta_->setText(QString::fromStdString(formatDuration(it->durationMs)));
     }
 
@@ -2517,6 +2610,7 @@ void PlaylistDock::onPrev() { applyPlayback(engine_.prev()); }
 void PlaylistDock::onTick() {
     if (!seek_) return;
     if (seekPreview_) seekPreview_->validateTarget();
+    updateNowPlayingTitle();
     checkSchedule();
     // Only show progress for a clip this session has actually selected. Without
     // this, on startup the bound media source still holds the file from the
