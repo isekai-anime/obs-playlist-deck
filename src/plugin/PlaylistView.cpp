@@ -9,6 +9,8 @@
 #include <QPixmap>
 #include <QCursor>
 #include <QMouseEvent>
+#include <QWheelEvent>
+#include <QScrollBar>
 #include <QApplication>
 #include <QStyle>
 #include <QHelpEvent>
@@ -45,6 +47,20 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
     setCursor(Qt::ArrowCursor);
     viewport()->setCursor(Qt::ArrowCursor);
     setMouseTracking(true);
+    dragScrollTimer_.setInterval(40);
+    connect(&dragScrollTimer_, &QTimer::timeout, this, [this]() {
+        if (!ownDrag_ || !internalDropActive_) return;
+        const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
+        const QRect r = viewport()->rect();
+        if (!r.contains(pos)) return;
+        const int edge = qMin(64, r.height()/3);
+        if (edge <= 0) return;
+        const int top = pos.y() - r.top(), bottom = r.bottom() - pos.y();
+        const int delta = top < edge ? -(8 + 56*(edge-top)/edge) : bottom < edge ? 8 + 56*(edge-bottom)/edge : 0;
+        if (delta) verticalScrollBar()->setValue(verticalScrollBar()->value()+delta);
+        internalDropPos_ = pos;
+        viewport()->update();
+    });
     selectedHoverTimer_.setSingleShot(true);
     connect(&selectedHoverTimer_, &QTimer::timeout, this, [this]() {
         const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
@@ -131,12 +147,35 @@ void PlaylistView::startDrag(Qt::DropActions supportedActions) {
     transparent.fill(Qt::transparent);
     drag.setPixmap(transparent);
     drag.setHotSpot(QPoint(0, 0));
+    ownDrag_ = true;
+    qApp->installEventFilter(this);
+    setAutoScroll(false);
+    dragScrollTimer_.start();
     drag.exec(Qt::MoveAction, Qt::MoveAction);
+    dragScrollTimer_.stop();
+    setAutoScroll(true);
+    qApp->removeEventFilter(this);
+    ownDrag_ = false;
     setState(NoState);
     // Also clear on Escape or an ignored drop outside this view.
     internalDropActive_ = false;
     stopAutoScroll();
     viewport()->update();
+}
+
+bool PlaylistView::eventFilter(QObject* watched, QEvent* event) {
+    if (ownDrag_ && event->type() == QEvent::Wheel) {
+        const auto* wheel = static_cast<QWheelEvent*>(event);
+        const QPoint pos = viewport()->mapFromGlobal(QCursor::pos());
+        if (viewport()->rect().contains(pos)) {
+            const int delta = wheel->pixelDelta().y() ? wheel->pixelDelta().y() : wheel->angleDelta().y();
+            if (delta) verticalScrollBar()->setValue(verticalScrollBar()->value()-qBound(-480, delta, 480));
+            internalDropPos_ = pos;
+            viewport()->update();
+            return true;
+        }
+    }
+    return QListView::eventFilter(watched,event);
 }
 
 void PlaylistView::dragEnterEvent(QDragEnterEvent* e) {
