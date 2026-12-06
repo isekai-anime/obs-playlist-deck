@@ -36,7 +36,7 @@
 
 namespace {
 constexpr int kPollMs = 30;
-constexpr int kMoveDelayMs = 200;
+constexpr int kMoveDelayMs = 100;
 constexpr int kMinLaunchIntervalMs = 500;
 constexpr int kWallMs = 2500;
 #ifdef Q_OS_WIN
@@ -273,7 +273,7 @@ void SeekPreview::configure(bool enabled, int width, int delayMs) {
     Q_UNUSED(enabled);
 #endif
     width_ = (width == 240 || width == 400) ? width : 320;
-    delayMs_ = qBound(500, delayMs, 2000);
+    delayMs_ = qBound(200, delayMs, 2000);
     if (slider_) slider_->setMouseTracking(enabled_);
 }
 void SeekPreview::stopDecode() {
@@ -303,6 +303,7 @@ void SeekPreview::setChapterSkipWords(const QString& words) {
     skipWords_ = words.left(1024).split(QLatin1Char(','), Qt::SkipEmptyParts);
     for (auto& word : skipWords_) word = word.trimmed();
     skipWords_.removeAll(QString());
+    publishChapterMarkers();
 }
 QString SeekPreview::chapterText(qint64 ms, bool range) const {
     if (!chapterEnabled_ || chapters_.isEmpty() || ms < 0) return {};
@@ -359,7 +360,6 @@ void SeekPreview::pollChapters() {
     const auto array = doc.object().value(QStringLiteral("chapters")).toArray();
     if (array.size() > 256) return;
     QList<Chapter> parsed;
-    QList<QPair<int, QString>> markers;
     long double previousEnd = 0;
     for (const auto& value : array) {
         const auto o = value.toObject();
@@ -376,10 +376,26 @@ void SeekPreview::pollChapters() {
         previousEnd = b;
         const QString title = o.value(QStringLiteral("tags")).toObject().value(QStringLiteral("title")).toString().left(256);
         parsed.append(Chapter{start, end, n, d, title});
-        markers.append(qMakePair(qBound(0, static_cast<int>(std::llround(a * 1000 / t.durationMs)), 1000), title));
     }
     chapters_ = std::move(parsed);
-    if (chapterMarkers_) chapterMarkers_(markers);
+    publishChapterMarkers();
+}
+void SeekPreview::publishChapterMarkers() {
+    if (!chapterMarkers_) return;
+    QList<QPair<int, bool>> markers;
+    if (chapterEnabled_ && chapterTarget_.durationMs > 0) {
+        for (const auto& ch : chapters_) {
+            bool candidate = false;
+            // Exact title match, case insensitive. No substring matches such as
+            // "ed" within a normal chapter name. Visual indication only.
+            for (const auto& word : skipWords_) {
+                if (ch.title.trimmed().compare(word, Qt::CaseInsensitive) == 0) { candidate = true; break; }
+            }
+            const long double a = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
+            markers.append(qMakePair(qBound(0, static_cast<int>(std::llround(a * 1000 / chapterTarget_.durationMs)), 1000), candidate));
+        }
+    }
+    chapterMarkers_(markers);
 }
 void SeekPreview::validateTarget() {
     updateChapters();
