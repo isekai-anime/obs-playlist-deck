@@ -40,7 +40,7 @@ protected:
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    SettingsDialog(const DeckSettings& current, QWidget* parent = nullptr);
+    SettingsDialog(const DeckSettings& current, QWidget* parent = nullptr, const QJsonObject& playbackRecord = {});
 
     DeckSettings result() const;
     int selectedTab() const;
