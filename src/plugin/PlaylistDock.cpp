@@ -808,8 +808,8 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(0, 3, 6, 3);
-    cardCol->setSpacing(2);
+    cardCol->setContentsMargins(0, 2, 6, 2);
+    cardCol->setSpacing(1);
 
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(4, 0, 0, 0);
@@ -864,25 +864,25 @@ void PlaylistDock::buildUi() {
     auto* panicBtn = mk(":/icons/panic.svg", T("Btn.Panic"), T("Tip.Panic"));
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
     for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_}) {
-        b->setFixedSize(24, kButtonPx);
+        b->setFixedSize(24, 24);
         trRow->addWidget(b);
     }
     volume_ = new QSlider(Qt::Horizontal);
     volume_->setObjectName("pldVolume");
     volume_->setRange(0, 100);
     volume_->setFixedWidth(80);
-    volume_->setFixedHeight(kButtonPx);
+    volume_->setFixedHeight(24);
     volume_->setAccessibleName(T("Btn.Mute") + QStringLiteral(" / Volume"));
     volume_->setEnabled(false);
     trRow->addWidget(volume_);
-    trRow->addSpacing(6);
-    panicBtn->setFixedSize(24, kButtonPx);
+    trRow->addSpacing(1);
+    panicBtn->setFixedSize(24, 24);
     trRow->addWidget(panicBtn);
     connect(volume_, &QSlider::valueChanged, this, [this](int value) {
         if (controller_.isBound()) controller_.setVolume(value / 100.0f);
         volume_->setToolTip(QString::number(value) + QStringLiteral("%"));
     });
-    trRow->addWidget(upNext_, 1);
+    trRow->addWidget(upNext_);
     trRow->addStretch(1);
     trRow->addWidget(timeLabel_);
     cardCol->addLayout(trRow);
@@ -936,7 +936,7 @@ void PlaylistDock::buildUi() {
 
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
-    opsRow->setSpacing(2);
+    opsRow->setSpacing(1);
     opsRow->setContentsMargins(1, 0, 7, 0);
     auto* addBtn = mk(":/icons/plus.svg", T("Btn.Add"), T("Tip.Add"));
     auto* rmBtn = mk(":/icons/minus.svg", T("Btn.Remove"), T("Tip.Remove"));
@@ -946,7 +946,7 @@ void PlaylistDock::buildUi() {
     auto* clrBtn = mk(":/icons/trash.svg", T("Btn.Clear"), T("Tip.Clear"));
     undoBtn_ = mk(":/icons/undo.svg", T("Btn.Undo"), T("Tip.Undo"));
     for (auto* b : {addBtn, rmBtn, upBtn, downBtn, renameBtn, clrBtn, undoBtn_}) {
-        b->setFixedSize(24, kButtonPx);
+        b->setFixedSize(24, 24);
         opsRow->addWidget(b);
     }
     opsRow->addStretch(1);
@@ -962,7 +962,7 @@ void PlaylistDock::buildUi() {
 
     selectedTotalsLabel_ = selectedTotals;
     opsRow->addWidget(selectedTotalsLabel_);
-    opsRow->addSpacing(8);
+    opsRow->addSpacing(4);
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
@@ -971,7 +971,7 @@ void PlaylistDock::buildUi() {
     // ---- End-of-clip mode and playlist files, one row ---------------------
     auto* endRow = new QHBoxLayout();
     endRow->setContentsMargins(5, 0, 0, 0);
-    endRow->setSpacing(4);
+    endRow->setSpacing(1);
     endRow->addWidget(inlineLabel(T("OnEnd.Label")));
     endCombo_ = new QComboBox();
     endCombo_->setAccessibleName(T("OnEnd.Label"));
@@ -1041,6 +1041,8 @@ void PlaylistDock::buildUi() {
     endRow->addWidget(settingsBtn);
     auto* searchBtn = mk(":/icons/search.svg", T("Filter.Placeholder"), T("Filter.Placeholder"));
     endRow->addWidget(searchBtn);
+    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn})
+        b->setFixedSize(24, 24);
     const auto openSearch = [this, filterPanel]() {
         filterPanel->show();
         filterEdit_->setFocus(Qt::ShortcutFocusReason);
