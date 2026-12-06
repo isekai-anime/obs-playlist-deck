@@ -590,6 +590,10 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
     uiTimer_->setInterval(kTickMs);
     connect(uiTimer_, &QTimer::timeout, this, &PlaylistDock::onTick);
     uiTimer_->start();
+    playbackRecordTimer_ = new QTimer(this);
+    playbackRecordTimer_->setInterval(10000);
+    connect(playbackRecordTimer_, &QTimer::timeout, this, [this]() { recordPlayback(); });
+    playbackRecordTimer_->start();
 
     statusTimer_ = new QTimer(this);
     statusTimer_->setSingleShot(true);
@@ -738,6 +742,8 @@ PlaylistDock::~PlaylistDock() {
 
 void PlaylistDock::shutdown() {
     if (obsShutdown_) return;
+    recordPlayback(true);
+    if (playbackRecordTimer_) playbackRecordTimer_->stop();
     obsShutdown_ = true;
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
@@ -763,6 +769,7 @@ void PlaylistDock::shutdown() {
 }
 
 void PlaylistDock::releaseSource() {
+    recordPlayback(true);
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     engine_.cancelQueuedNext();
     engine_.cancelStage(); // a staged clip must not outlive the source it was for
@@ -997,6 +1004,7 @@ void PlaylistDock::buildUi() {
 
     seek_ = new SeekSlider();
     seek_->setObjectName("pldSeek");
+    seek_->setCursor(Qt::ArrowCursor);
     seek_->setRange(0, 1000);
     seek_->setValue(0);
     seek_->setAccessibleName(T("Card.Progress"));
@@ -1671,10 +1679,14 @@ void PlaylistDock::onMediaStarted() {
     if (settings_.unmuteOnStart && controller_.isMuted()) controller_.setMuted(false);
     captureDuration();
     updateTransportIcons();
+    recordPlayback(true);
 }
 
 void PlaylistDock::onMediaEnded() {
     const auto result = engine_.mediaEnded();
+    if (result.outcome != pld::PlaybackOutcome::Nothing) {
+        if (store_.savePlaybackRecord(QJsonObject{})) { recordedPath_.clear(); recordedPosition_ = -1; }
+    }
     applyPlayback(result);
     snapshotStatus();
     // The engine answers "nothing to do" for an end that is not one - the
@@ -2421,6 +2433,7 @@ void PlaylistDock::onPlaySelected() {
 }
 
 void PlaylistDock::onTogglePlayPause() {
+    recordPlayback(true);
     controller_.togglePlayPause();
     // The source reports its new state a moment later; ask again shortly so the
     // glyph does not lie in the meantime.
@@ -2429,6 +2442,7 @@ void PlaylistDock::onTogglePlayPause() {
 }
 
 void PlaylistDock::onStop() {
+    recordPlayback(true);
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     engine_.cancelQueuedNext();
     controller_.stop();
@@ -2461,6 +2475,7 @@ void PlaylistDock::onMuteChanged(bool muted) {
 // Stopping is not enough on its own: a stopped media source holds its last
 // frame, so the deck also cuts to a scene the operator nominated.
 void PlaylistDock::onPanic() {
+    recordPlayback(true);
     controller_.stop();
     engine_.cancelQueuedNext();
     engine_.cancelStage(); // whatever was staged is not what anyone wants now
@@ -2889,6 +2904,29 @@ void PlaylistDock::onNext() { applyPlayback(engine_.next()); }
 
 void PlaylistDock::onPrev() { applyPlayback(engine_.prev()); }
 
+void PlaylistDock::recordPlayback(bool force) {
+    if (obsShutdown_ || !controller_.isBound() || (!controller_.isPlaying() && !controller_.isPaused())) return;
+    const auto* item = playlist_.current();
+    if (!item) return;
+    const QString path = QString::fromStdString(controller_.currentFile());
+    if (path.isEmpty() || path.size() > 8192 || QDir::cleanPath(path).compare(QDir::cleanPath(QString::fromStdString(item->path)), Qt::CaseInsensitive) != 0) return;
+    const qint64 duration = controller_.currentDurationMs();
+    const qint64 position = controller_.currentTimeMs();
+    const bool paused = controller_.isPaused();
+    if (duration <= 0 || position < 0 || position > duration) return;
+    if (!force && path == recordedPath_ && position == recordedPosition_ && paused == recordedPaused_) return;
+    QJsonObject record;
+    record["path"] = path;
+    record["file"] = QFileInfo(path).fileName();
+    record["positionMs"] = position;
+    record["durationMs"] = duration;
+    record["recordedAt"] = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    if (store_.savePlaybackRecord(record)) {
+        recordedPath_ = path;
+        recordedPosition_ = position;
+        recordedPaused_ = paused;
+    }
+}
 void PlaylistDock::onTick() {
     if (!seek_) return;
     if (seekPreview_) {
@@ -3229,7 +3267,8 @@ void PlaylistDock::applyLocaleAndRebuild() {
 
 void PlaylistDock::onOpenSettings() {
     if (seekPreview_) seekPreview_->cancel();
-    SettingsDialog dlg(settings_, this);
+    recordPlayback();
+    SettingsDialog dlg(settings_, this, store_.loadPlaybackRecord());
     const auto applyFont = [this](const QString& family, int size) {
         if (!list_) return;
         QFont f(family, size);
