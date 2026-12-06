@@ -43,6 +43,10 @@
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHelpEvent>
+#include <QToolTip>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QJsonDocument>
@@ -269,6 +273,22 @@ private:
 class ItemDelegate : public QStyledItemDelegate {
 public:
     ItemDelegate(const QFont& font, QObject* parent) : QStyledItemDelegate(parent), font_(font) {}
+    bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
+                   const QStyleOptionViewItem& option, const QModelIndex& index) override {
+        if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip)
+            return QStyledItemDelegate::helpEvent(event, view, option, index);
+        const QString tip = index.data(Qt::ToolTipRole).toString();
+        if (tip.isEmpty()) { QToolTip::hideText(); return true; }
+        QPoint pos = event->globalPos() + QPoint(12, 18);
+        if (auto* screen = QGuiApplication::screenAt(event->globalPos())) {
+            const QRect bounds = screen->availableGeometry();
+            const int width = qMin(bounds.width(), QFontMetrics(QToolTip::font()).horizontalAdvance(tip) + 16);
+            pos.setX(qBound(bounds.left(), pos.x(), qMax(bounds.left(), bounds.right() - width + 1)));
+            pos.setY(qBound(bounds.top(), pos.y(), qMax(bounds.top(), bounds.bottom() - QFontMetrics(QToolTip::font()).height() - 12)));
+        }
+        QToolTip::showText(pos, tip.toHtmlEscaped().prepend(QStringLiteral("<span>")).append(QStringLiteral("</span>")), view->viewport(), option.rect);
+        return true;
+    }
     void setPlaylistFont(const QFont& font) { font_ = font; }
     void setSearch(const QString& query, int row) { search_ = query; searchRow_ = row; }
 private:
@@ -468,17 +488,18 @@ void PlaylistDock::setupFloatingAppearance() {
         // Set before OBS restores its saved floating state / creates the native window.
         dock->setAttribute(Qt::WA_TranslucentBackground, true);
         const QPointer<QWidget> original(dock->titleBarWidget());
+        const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
         bar->setObjectName("pldFloatingTitle");
         bar->setFixedHeight(24);
         bar->setAttribute(Qt::WA_StyledBackground);
         bar->setStyleSheet(QStringLiteral(
-            "QWidget#pldFloatingTitle { background:#111111; }"
+            "QWidget#pldFloatingTitle { background:#111111; border:0; }"
             "QLabel { color:#eeeeee; background:transparent; }"
             "QSlider::groove:horizontal { height:2px; background:#51555d; border:0; }"
             "QSlider::sub-page:horizontal { background:#4f8cff; }"
             "QSlider::add-page:horizontal { background:#51555d; }"
-            "QSlider::handle:horizontal { background:#ffffff; width:6px; margin:-3px 0; border:0; border-radius:2px; }"
+            "QSlider::handle:horizontal { background:#ffffff; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
             "QPushButton { color:#eeeeee; background:transparent; border:0; padding:0; }"
             "QPushButton:hover { background:#b63d3d; }"));
         auto* row = new QHBoxLayout(bar);
@@ -518,12 +539,14 @@ void PlaylistDock::setupFloatingAppearance() {
             if (!obsShutdown_) saveSettings();
         });
         bar->hide();
-        const auto sync = [this, dock, bar, original]() {
+        const auto sync = [this, dock, bar, original, originalDockStyle]() {
             if (obsShutdown_) return;
             if (dock->isFloating() && dock->isWindow()) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
+                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; } QDockWidget::title { border:0; background:#111111; }"));
             } else {
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
+                dock->setStyleSheet(originalDockStyle);
             }
             applyPlaylistBackground();
         };
