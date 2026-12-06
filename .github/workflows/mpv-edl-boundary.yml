@@ -1,0 +1,55 @@
+name: Playlist Deck mpv EDL boundary test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: playlist-deck-edl-boundary
+  cancel-in-progress: false
+jobs:
+  edl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Install distribution mpv and FFmpeg
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" -ge 3145728
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 1048576
+          sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 update -qq
+          sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 install -y --no-install-recommends mpv ffmpeg
+          mpv --version | head -n 3
+      - name: Compare actual decoded EDL output with expected frames and PCM
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" -ge 3145728
+          work=$(mktemp -d "$RUNNER_TEMP/edl.XXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          export OMP_NUM_THREADS=1
+          bounded() { timeout --kill-after=2s 20s prlimit --as=2147483648 --cpu=18 --fsize=8388608 -- "$@"; }
+          bounded ffmpeg -nostdin -hide_banner -loglevel error -threads 1 -filter_threads 1 -f lavfi -i 'testsrc2=size=160x90:rate=30:duration=6' -f lavfi -i 'sine=frequency=997:sample_rate=48000:duration=6' -c:v ffv1 -threads 1 -c:a pcm_s16le -t 6 -fs 4194304 source.mkv
+          printf '# mpv EDL v0\nsource.mkv,0,2\nsource.mkv,4,2\n' > skip.edl
+          bounded ffmpeg -nostdin -hide_banner -loglevel error -threads 1 -i source.mkv -map 0:v:0 -f framemd5 source.md5
+          awk '!/^#/ {if(++n<=60 || n>120) print $NF}' source.md5 > expected-video.txt
+          bounded ffmpeg -nostdin -hide_banner -loglevel error -threads 1 -i source.mkv -map 0:a:0 -f s16le source.pcm
+          test "$(wc -l < expected-video.txt)" -eq 120
+          test "$(wc -c < source.pcm)" -eq 576000
+          { head -c 192000 source.pcm; tail -c 192000 source.pcm; } > expected-audio.pcm
+          bounded mpv --no-config --no-terminal --no-ytdl --load-scripts=no --hwdec=no --vd-lavc-threads=1 --ovc=ffv1 --ovcopts=threads=1 --oac=pcm_s16le --of=matroska --o=actual.mkv skip.edl
+          bounded ffmpeg -nostdin -hide_banner -loglevel error -threads 1 -i actual.mkv -map 0:v:0 -f framemd5 actual.md5
+          awk '!/^#/ {print $NF}' actual.md5 > actual-video.txt
+          bounded ffmpeg -nostdin -hide_banner -loglevel error -threads 1 -i actual.mkv -map 0:a:0 -f s16le actual.pcm
+          echo "EXPECTED_FRAMES=120 ACTUAL_FRAMES=$(wc -l < actual-video.txt)"
+          echo "EXPECTED_PCM_BYTES=384000 ACTUAL_PCM_BYTES=$(wc -c < actual.pcm)"
+          v=0; a=0
+          cmp -s expected-video.txt actual-video.txt && v=1
+          cmp -s expected-audio.pcm actual.pcm && a=1
+          echo "VIDEO_FRAME_EXACT=$v AUDIO_PCM_EXACT=$a"
+          bounded ffprobe -v error -show_entries stream=codec_type,start_time,duration:format=duration -of json actual.mkv
+          test "$v" -eq 1 && test "$a" -eq 1
