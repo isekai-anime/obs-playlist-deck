@@ -906,7 +906,7 @@ void PlaylistDock::buildUi() {
 
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(4, 0, 0, 0);
-    titleRow->setSpacing(6);
+    titleRow->setSpacing(0);
     auto* nowTitle = new NowPlayingLabel();
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
@@ -915,8 +915,8 @@ void PlaylistDock::buildUi() {
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new QLabel();
     nowState_->setFont(titleFont);
-    nowState_->setFixedWidth(qMax(nowState_->fontMetrics().horizontalAdvance(T("Card.StatePlaying")),
-                                  nowState_->fontMetrics().horizontalAdvance(T("Card.StatePaused"))));
+    nowState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    nowState_->setTextFormat(Qt::PlainText);
     nowState_->setFixedHeight(nowTitle->sizeHint().height());
     nowState_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     titleRow->addWidget(nowState_);
@@ -1446,7 +1446,8 @@ void PlaylistDock::updateNowPlayingTitle() {
     const bool paused = it && !playing && controller_.isPaused();
     const QString state = playing ? T("Card.StatePlaying") :
                           paused ? T("Card.StatePaused") : QString();
-    if (nowState_->text() != state) nowState_->setText(state);
+    const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
+    if (nowState_->text() != prefix) nowState_->setText(prefix);
     const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
     if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
     const QString path = playing || paused ? QString::fromStdString(it->path) : QString();
