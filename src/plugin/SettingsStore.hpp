@@ -40,7 +40,7 @@ struct DeckSettings {
     QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending");
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
-    int seekPreviewDelayMs = 800;
+    int seekPreviewDelayMs = 300;
     QString lastDir;           // last folder used in a file dialog
 };
 
