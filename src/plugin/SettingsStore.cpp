@@ -71,6 +71,11 @@ DeckSettings SettingsStore::loadSettings() const {
     if (out.playlistFont.isEmpty()) out.playlistFont = QStringLiteral("Segoe UI Symbol");
     out.playlistFontSize = qBound(8, o.value("playlistFontSize").toInt(10), 24);
     out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
+    out.seekPreviewEnabled = o.value("seekPreviewEnabled").toBool(false);
+    const int previewWidth = o.value("seekPreviewWidth").toInt(320);
+    out.seekPreviewWidth = (previewWidth == 240 || previewWidth == 400) ? previewWidth : 320;
+    const int previewDelay = o.value("seekPreviewDelayMs").toInt(800);
+    out.seekPreviewDelayMs = (previewDelay == 500 || previewDelay == 1000 || previewDelay == 1500 || previewDelay == 2000) ? previewDelay : 800;
     out.lastDir = o.value("lastDir").toString();
     return out;
 }
@@ -95,6 +100,9 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["playlistFont"] = settings.playlistFont;
     o["playlistFontSize"] = settings.playlistFontSize;
     o["floatingOpacity"] = qBound(30, settings.floatingOpacity, 100);
+    o["seekPreviewEnabled"] = settings.seekPreviewEnabled;
+    o["seekPreviewWidth"] = settings.seekPreviewWidth;
+    o["seekPreviewDelayMs"] = settings.seekPreviewDelayMs;
     o["lastDir"] = settings.lastDir;
     return writeAtomically(path, QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
