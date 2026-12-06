@@ -342,8 +342,8 @@ public:
         for (QChar ch : QStringLiteral("0123456789"))
             digitWidth = std::max(digitWidth, fm.horizontalAdvance(ch));
         const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
-        const QString num = QStringLiteral("%1").arg(number, places, 10, QLatin1Char('0'));
-        const int numW = places * digitWidth + 1;
+        const QString num = QStringLiteral("%1.").arg(number, places, 10, QLatin1Char('0'));
+        const int numW = places * digitWidth + fm.horizontalAdvance(QLatin1Char('.')) + 1;
         QRect numRect(r.left() + 1, r.top(), numW, r.height());
         painter->setPen(ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
@@ -544,7 +544,7 @@ void PlaylistDock::setupFloatingAppearance() {
             if (obsShutdown_) return;
             if (dock->isFloating() && dock->isWindow()) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
-                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; } QDockWidget::title { border:0; background:#111111; }"));
+                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; padding:0; background:transparent; } QDockWidget::title { border:0; padding:0; margin:0; background:#111111; }"));
             } else {
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
                 dock->setStyleSheet(originalDockStyle);
@@ -575,6 +575,8 @@ void PlaylistDock::applyPlaylistBackground() {
         list_->setStyleSheet(QString());
         viewport->setAutoFillBackground(true);
     }
+    if (auto* col = qobject_cast<QVBoxLayout*>(root->layout()))
+        col->setContentsMargins(4, floating ? 0 : 4, 4, 4);
     root->setListBackground(viewport, settings_.floatingOpacity, floating);
     viewport->update();
 }
