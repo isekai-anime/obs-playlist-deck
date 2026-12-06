@@ -423,6 +423,76 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
 }
 
 void PlaylistDock::frontendLoaded() {
+    // OBS retains ownership of the dock and its registration. Customize only
+    // the floating title bar; restore OBS's original bar when docked.
+    if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
+        const QPointer<QWidget> original(dock->titleBarWidget());
+        auto* bar = new QWidget(dock);
+        bar->setObjectName("pldFloatingTitle");
+        bar->setFixedHeight(24);
+        bar->setAttribute(Qt::WA_StyledBackground);
+        bar->setStyleSheet(QStringLiteral(
+            "QWidget#pldFloatingTitle { background:#111111; }"
+            "QLabel { color:#eeeeee; background:transparent; }"
+            "QSlider::groove:horizontal { height:2px; background:#51555d; border:0; }"
+            "QSlider::sub-page:horizontal { background:#4f8cff; }"
+            "QSlider::add-page:horizontal { background:#51555d; }"
+            "QSlider::handle:horizontal { background:#ffffff; width:6px; margin:-3px 0; border:0; border-radius:2px; }"
+            "QPushButton { color:#eeeeee; background:transparent; border:0; padding:0; }"
+            "QPushButton:hover { background:#b63d3d; }"));
+        auto* row = new QHBoxLayout(bar);
+        row->setContentsMargins(8, 0, 2, 0);
+        row->setSpacing(8);
+        auto* title = new QLabel(dock->windowTitle(), bar);
+        title->setAttribute(Qt::WA_TransparentForMouseEvents);
+        title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        row->addWidget(title, 1);
+        auto* opacity = new QSlider(Qt::Horizontal, bar);
+        opacity->setRange(30, 100);
+        opacity->setSingleStep(1);
+        opacity->setPageStep(5);
+        opacity->setFixedSize(56, 18);
+        opacity->setValue(settings_.floatingOpacity);
+        opacity->setToolTip(QString::number(opacity->value()) + QStringLiteral("%"));
+        opacity->setAccessibleName(QStringLiteral("Window opacity"));
+        row->addWidget(opacity);
+        auto* close = new QPushButton(QStringLiteral("\u00d7"), bar);
+        close->setFixedSize(22, 22);
+        close->setAccessibleName(QStringLiteral("Close"));
+        close->setVisible(dock->features().testFlag(QDockWidget::DockWidgetClosable));
+        row->addWidget(close);
+        connect(close, &QPushButton::clicked, dock, &QWidget::close);
+        connect(dock, &QDockWidget::windowTitleChanged, title, &QLabel::setText);
+        connect(dock, &QDockWidget::featuresChanged, close, [close](QDockWidget::DockWidgetFeatures features) {
+            close->setVisible(features.testFlag(QDockWidget::DockWidgetClosable));
+        });
+        connect(opacity, &QSlider::valueChanged, this, [this, dock, opacity](int value) {
+            if (obsShutdown_) return;
+            settings_.floatingOpacity = value;
+            opacity->setToolTip(QString::number(value) + QStringLiteral("%"));
+            if (dock->isFloating() && dock->isWindow())
+                dock->setWindowOpacity(value / 100.0);
+            if (!opacity->isSliderDown()) saveSettings();
+        });
+        connect(opacity, &QSlider::sliderReleased, this, [this]() {
+            if (!obsShutdown_) saveSettings();
+        });
+        bar->hide();
+        const auto sync = [this, dock, bar, original]() {
+            if (obsShutdown_) return;
+            if (dock->isFloating() && dock->isWindow()) {
+                if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
+                dock->setWindowOpacity(settings_.floatingOpacity / 100.0);
+            } else {
+                dock->setWindowOpacity(1.0);
+                if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
+            }
+        };
+        connect(dock, &QDockWidget::topLevelChanged, this, [this, sync](bool) {
+            QTimer::singleShot(0, this, sync);
+        });
+        sync();
+    }
     refreshSources();
     loadLibrary();
     // The bound media source persists its previous file across OBS restarts; if

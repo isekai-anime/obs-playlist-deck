@@ -70,6 +70,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.playlistFont = o.value("playlistFont").toString("Segoe UI Symbol").trimmed();
     if (out.playlistFont.isEmpty()) out.playlistFont = QStringLiteral("Segoe UI Symbol");
     out.playlistFontSize = qBound(8, o.value("playlistFontSize").toInt(10), 24);
+    out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
     out.lastDir = o.value("lastDir").toString();
     return out;
 }
@@ -93,6 +94,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["language"] = settings.language;
     o["playlistFont"] = settings.playlistFont;
     o["playlistFontSize"] = settings.playlistFontSize;
+    o["floatingOpacity"] = qBound(30, settings.floatingOpacity, 100);
     o["lastDir"] = settings.lastDir;
     return writeAtomically(path, QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
