@@ -212,6 +212,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     chapterSkipWords_->setAccessibleName(T("Settings.ChapterSkipWords"));
     inner->addWidget(chapterSkipWords_);
     inner->addWidget(captionLabel(T("Settings.ChapterSkipPending")));
+    inner->addWidget(option(T("Settings.ChapterPartialMatch"), T("Settings.ChapterPartialMatchTip"), current.chapterPartialMatch, &chapterPartialMatch_));
     inner->addWidget(option(T("Settings.OfflineSkip"), T("Settings.OfflineSkipTip"), current.chapterAutoSkip, &offlineSkip_));
 #endif
 
@@ -325,6 +326,7 @@ DeckSettings SettingsDialog::result() const {
     out.unmuteOnStart = unmuteOnStart_->isChecked();
     if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
     if (offlineSkip_) out.chapterAutoSkip = offlineSkip_->isChecked();
+    if (chapterPartialMatch_) out.chapterPartialMatch = chapterPartialMatch_->isChecked();
     if (chapterSkipWords_) out.chapterSkipWords = chapterSkipWords_->text();
     if (seekPreview_) {
         out.seekPreviewEnabled = seekPreview_->isChecked();
