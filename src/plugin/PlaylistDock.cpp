@@ -907,7 +907,7 @@ void PlaylistDock::buildUi() {
     // behind its menu, so a narrow dock does not grow a panel for it.
     auto* libRow = new QHBoxLayout();
     libRow->setContentsMargins(5, 0, 0, 0);
-    libRow->setSpacing(4);
+    libRow->setSpacing(5);
     libRow->addWidget(inlineLabel(T("Section.Playlists")));
     playlistCombo_ = new QComboBox();
     playlistCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -1130,6 +1130,7 @@ void PlaylistDock::buildUi() {
     endRow->setContentsMargins(5, 0, 0, 0);
     endRow->setSpacing(1);
     endRow->addWidget(inlineLabel(T("OnEnd.Label")));
+    endRow->addSpacing(4);
     endCombo_ = new QComboBox();
     endCombo_->setAccessibleName(T("OnEnd.Label"));
     // The mapping is the table, not the row order: inserting a mode in the
@@ -2187,6 +2188,29 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                     paths << QDir::toNativeSeparators(QString::fromStdString(playlist_.items()[row].path));
             if (!paths.isEmpty()) QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
         });
+        add(QString(), T("Menu.ItemInformation"), [this, idx]() {
+            if (idx < 0 || idx >= playlist_.size()) return;
+            const auto& item = playlist_.items()[idx];
+            QDialog dialog(this);
+            dialog.setWindowTitle(T("Menu.ItemInformation"));
+            auto* layout = new QVBoxLayout(&dialog);
+            auto* info = new QLabel(&dialog);
+            info->setTextFormat(Qt::PlainText);
+            info->setWordWrap(true);
+            info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            info->setText(T("Info.Filename") + QStringLiteral(": ") +
+                QFileInfo(QString::fromStdString(item.path)).fileName() +
+                QStringLiteral("\n\n") + T("Info.Path") + QStringLiteral(": ") +
+                QDir::toNativeSeparators(QString::fromStdString(item.path)) +
+                QStringLiteral("\n\n") + T("Info.Duration") + QStringLiteral(": ") +
+                (item.durationMs >= 0 ? QString::fromStdString(formatDuration(item.durationMs)) : T("Info.Unknown")));
+            layout->addWidget(info);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout->addWidget(buttons);
+            dialog.resize(440, 180);
+            dialog.exec();
+        });
         add(":/icons/minus.svg", T("Menu.Remove"), &PlaylistDock::onRemove);
         menu.addSeparator();
     }
@@ -2355,6 +2379,8 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
+    menu.addSeparator();
+    add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
 
