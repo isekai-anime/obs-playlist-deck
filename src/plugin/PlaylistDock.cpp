@@ -149,7 +149,7 @@ public:
         return QStyle::sliderValueFromPosition(minimum(), maximum(), pixel, span, opt.upsideDown);
     }
 
-    void setChapterMarkers(const QList<QPair<int, QString>>& markers) {
+    void setChapterMarkers(const QList<QPair<int, bool>>& markers) {
         chapterMarkers_ = markers;
         update();
     }
@@ -179,8 +179,8 @@ protected:
         const int span = groove.width() - handle.width();
         if (span <= 0) return;
         QPainter painter(this);
-        painter.setPen(QPen(palette().color(QPalette::Text), 2, Qt::SolidLine, Qt::FlatCap));
         for (const auto& marker : chapterMarkers_) {
+            painter.setPen(QPen(marker.second ? QColor(255, 183, 77) : palette().color(QPalette::Text), 2, Qt::SolidLine, Qt::FlatCap));
             const int x = groove.left() + handle.width() / 2 +
                 QStyle::sliderPositionFromValue(minimum(), maximum(), marker.first, span, opt.upsideDown);
             if (marker.first > 0 && marker.first < 1000 && !handle.contains(QPoint(x, groove.center().y())))
@@ -258,7 +258,7 @@ private:
                                                           pixel, span, opt.upsideDown));
     }
 
-    QList<QPair<int, QString>> chapterMarkers_;
+    QList<QPair<int, bool>> chapterMarkers_;
     bool dragging_ = false;
     int offset_ = 0;
     QElapsedTimer pending_;
@@ -1015,7 +1015,7 @@ void PlaylistDock::buildUi() {
     }, [seekSlider](int x) { return seekSlider->previewValueAt(x); });
     seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
     seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
-        [seekSlider](const QList<QPair<int, QString>>& markers) { seekSlider->setChapterMarkers(markers); });
+        [seekSlider](const QList<QPair<int, bool>>& markers) { seekSlider->setChapterMarkers(markers); });
     seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
