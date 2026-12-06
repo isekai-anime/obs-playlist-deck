@@ -51,8 +51,8 @@ QString sheet(const QPalette& pal) {
     width: 4px;
     height: 10px;
     margin: -4px 0;
-    border-radius: 1px;
-    background: #ededed;
+    border-radius: 0px;
+    background: transparent;
 }
 #pldSeek:focus { outline: none; }
 #pldVolume::groove:horizontal {
