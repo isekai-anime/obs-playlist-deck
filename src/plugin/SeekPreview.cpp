@@ -36,7 +36,7 @@
 
 namespace {
 constexpr int kPollMs = 30;
-constexpr int kMoveDelayMs = 100;
+constexpr int kMoveDelayMs = 0;
 constexpr int kMinLaunchIntervalMs = 500;
 constexpr int kWallMs = 2500;
 #ifdef Q_OS_WIN
@@ -268,6 +268,7 @@ SeekPreview::~SeekPreview() {
 }
 void SeekPreview::configure(bool enabled, int width, int delayMs) {
     cancel();
+    frameCache_.clear();
 #ifdef Q_OS_WIN
     enabled_ = enabled;
 #else
@@ -358,6 +359,7 @@ void SeekPreview::clearChapters() {
     chapterPoll_.stop();
     chapterDecode_.reset();
     chapterTarget_ = {};
+    frameCache_.clear();
     cachedFrame_.clear();
     cachedTarget_ = {};
     cachedMs_ = -1;
@@ -400,6 +402,7 @@ void SeekPreview::pollChapters() {
     const QByteArray bytes = result == Decode::Result::Ready ? chapterDecode_->bytes : QByteArray{};
     chapterPoll_.stop();
     chapterDecode_.reset();
+    if (hovering_ && !decode_) debounce_.start(activated_ ? kMoveDelayMs : delayMs_);
     if (bytes.isEmpty()) return;
     QJsonParseError error{};
     const auto doc = QJsonDocument::fromJson(bytes, &error);
@@ -518,9 +521,12 @@ void SeekPreview::startRequest() {
     const Target wanted = readTarget_();
     if (wanted.path.isEmpty() || wanted.durationMs <= 0) { cancel(); return; }
     const qint64 wantedMs = wanted.durationMs / 1000 * value_ + (wanted.durationMs % 1000) * value_ / 1000;
-    if (cachedWidth_ == width_ && cachedTarget_.path == wanted.path && cachedTarget_.durationMs == wanted.durationMs && cachedMs_ == wantedMs && !cachedFrame_.isEmpty()) {
-        request_ = wanted; requestedMs_ = wantedMs; activated_ = true; showFrame(cachedFrame_); return;
-    }
+    if (cachedWidth_ == width_ && cachedTarget_.path == wanted.path && cachedTarget_.durationMs == wanted.durationMs) {
+        for (const auto& entry : frameCache_) {
+            if (entry.ms != wantedMs) continue;
+            request_ = wanted; requestedMs_ = wantedMs; activated_ = true; showFrame(entry.bytes); return;
+        }
+    } else frameCache_.clear();
     if (lastLaunch_.isValid() && lastLaunch_.elapsed() < kMinLaunchIntervalMs) {
         debounce_.start(qMax(1, kMinLaunchIntervalMs - static_cast<int>(lastLaunch_.elapsed())));
         return;
@@ -547,6 +553,9 @@ void SeekPreview::pollDecode() {
     stopDecode();
     if (!sameTarget()) { cancel(); return; }
     if (result == Decode::Result::Ready) {
+        if (cachedTarget_.path != request_.path || cachedTarget_.durationMs != request_.durationMs || cachedWidth_ != width_) frameCache_.clear();
+        if (frameCache_.size() >= 8) frameCache_.removeFirst();
+        frameCache_.append(CachedImage{requestedMs_, frame});
         cachedFrame_ = frame;
         cachedTarget_ = request_;
         cachedMs_ = requestedMs_;
