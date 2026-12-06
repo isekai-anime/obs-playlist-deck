@@ -319,7 +319,38 @@ QString SeekPreview::chapterText(qint64 ms, bool range) const {
     }
     return {};
 }
+bool SeekPreview::skipCandidate(const QString& title) const {
+    for (const auto& word : skipWords_)
+        if (title.trimmed().compare(word, Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+void SeekPreview::armOfflineSkip(bool enabled) {
+    offlineSkipArmed_ = enabled;
+    // Do not clear attempts when toggling: no repeated seeks within a file.
+}
+qint64 SeekPreview::takeOfflineSkip(qint64 positionMs, bool permitted) {
+    if (!permitted) { offlineSkipArmed_ = false; return -1; }
+    if (!offlineSkipArmed_ || !chapterEnabled_ || positionMs < 0 || chapters_.isEmpty()) return -1;
+    const Target t = readTarget_();
+    if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs || t.durationMs <= 0) return -1;
+    for (int i = 0; i < chapters_.size(); ++i) {
+        const auto& ch = chapters_.at(i);
+        const long double start = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
+        const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
+        if (positionMs < start || positionMs >= end || !skipCandidate(ch.title) || attemptedChapters_.contains(i)) continue;
+        attemptedChapters_.append(i);
+        // Offline prototype only: never seek to EOF or beyond; never retry.
+        const qint64 target = static_cast<qint64>(std::ceil(end));
+        if (target <= positionMs || target >= t.durationMs - 1000) return -1;
+        // Single shot: the operator must re-arm for the next experiment.
+        offlineSkipArmed_ = false;
+        return target;
+    }
+    return -1;
+}
 void SeekPreview::clearChapters() {
+    attemptedChapters_.clear();
+    offlineSkipArmed_ = false;
     chapterPoll_.stop();
     chapterDecode_.reset();
     chapterTarget_ = {};
@@ -385,12 +416,7 @@ void SeekPreview::publishChapterMarkers() {
     QList<QPair<int, bool>> markers;
     if (chapterEnabled_ && chapterTarget_.durationMs > 0) {
         for (const auto& ch : chapters_) {
-            bool candidate = false;
-            // Exact title match, case insensitive. No substring matches such as
-            // "ed" within a normal chapter name. Visual indication only.
-            for (const auto& word : skipWords_) {
-                if (ch.title.trimmed().compare(word, Qt::CaseInsensitive) == 0) { candidate = true; break; }
-            }
+            const bool candidate = skipCandidate(ch.title);
             const long double a = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
             markers.append(qMakePair(qBound(0, static_cast<int>(std::llround(a * 1000 / chapterTarget_.durationMs)), 1000), candidate));
         }
@@ -509,7 +535,7 @@ void SeekPreview::showFrame(const QByteArray& bytes) {
         const QRect strip(0, h - 22, width_, 22);
         p.fillRect(strip, QColor(0, 0, 0, 180));
         QFont font = slider_->font();
-        font.setPointSize(9);
+        font.setPointSize(11);
         p.setFont(font);
         p.setPen(Qt::white);
         const QString chapter = chapterText(requestedMs_, false);
