@@ -587,11 +587,10 @@ void PlaylistDock::buildUi() {
     auto* libMenuBtn = mk(":/icons/library.svg", T("Btn.PlaylistMenu"), T("Tip.PlaylistMenu"));
     libRow->addWidget(playlistCombo_, 1);
     libRow->addWidget(libMenuBtn);
-    col->addLayout(libRow);
+
 
     // ---- Media source (one row: inline label + picker + rescan) -----------
-    auto* srcRow = new QHBoxLayout();
-    srcRow->setSpacing(4);
+    auto* srcRow = libRow;
     srcRow->addWidget(inlineLabel(T("Section.MediaSource")));
     sourceCombo_ = new QComboBox();
     sourceCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -599,7 +598,9 @@ void PlaylistDock::buildUi() {
     sourceCombo_->setMinimumHeight(kButtonPx);
     sourceCombo_->setAccessibleName(T("Section.MediaSource"));
     auto* refreshBtn = mk(":/icons/refresh.svg", T("Btn.Refresh"), T("Tip.Refresh"));
-    srcRow->addWidget(sourceCombo_, 1);
+    libRow->setStretchFactor(playlistCombo_, 3);
+    sourceCombo_->setMinimumContentsLength(4);
+    srcRow->addWidget(sourceCombo_, 2);
     srcRow->addWidget(refreshBtn);
     col->addLayout(srcRow);
 
@@ -684,7 +685,9 @@ void PlaylistDock::buildUi() {
     col->addWidget(card_);
 
     // ---- Filter -----------------------------------------------------------
-    auto* filterRow = new QHBoxLayout();
+    auto* filterPanel = new QWidget(root);
+    auto* filterRow = new QHBoxLayout(filterPanel);
+    filterRow->setContentsMargins(0, 0, 0, 0);
     filterRow->setSpacing(4);
     filterEdit_ = new QLineEdit();
     filterEdit_->setClearButtonEnabled(true);
@@ -695,7 +698,8 @@ void PlaylistDock::buildUi() {
     filterCount_->setAccessibleName(T("Filter.Matches.Name"));
     filterRow->addWidget(filterEdit_, 1);
     filterRow->addWidget(filterCount_);
-    col->addLayout(filterRow);
+    col->addWidget(filterPanel);
+    filterPanel->hide();
 
     // ---- The list, which is what the dock is for --------------------------
     model_ = new PlaylistModel(this);
@@ -713,6 +717,7 @@ void PlaylistDock::buildUi() {
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
     opsRow->setSpacing(2);
+    opsRow->setContentsMargins(0, 0, 7, 0);
     auto* addBtn = mk(":/icons/plus.svg", T("Btn.Add"), T("Tip.Add"));
     auto* rmBtn = mk(":/icons/minus.svg", T("Btn.Remove"), T("Tip.Remove"));
     auto* upBtn = mk(":/icons/chevron-up.svg", T("Btn.Up"), T("Tip.Up"));
@@ -813,6 +818,25 @@ void PlaylistDock::buildUi() {
     versionLabel_->setParent(root);
     versionLabel_->hide();
     endRow->addWidget(settingsBtn);
+    auto* searchBtn = mk(":/icons/search.svg", T("Filter.Placeholder"), T("Filter.Placeholder"));
+    endRow->addWidget(searchBtn);
+    const auto openSearch = [this, filterPanel]() {
+        filterPanel->show();
+        filterEdit_->setFocus(Qt::ShortcutFocusReason);
+        filterEdit_->selectAll();
+    };
+    const auto closeSearch = [this, filterPanel]() {
+        filterEdit_->clear();
+        filterPanel->hide();
+        if (list_) list_->setFocus();
+    };
+    connect(searchBtn, &QPushButton::clicked, root, [filterPanel, openSearch, closeSearch]() {
+        if (filterPanel->isVisible()) closeSearch();
+        else openSearch();
+    });
+    auto* closeSearchShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), filterPanel);
+    closeSearchShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(closeSearchShortcut, &QShortcut::activated, root, closeSearch);
     loadedLabel_->setParent(root);
     loadedLabel_->hide();
     endRow->addWidget(status_, 1);
@@ -892,11 +916,9 @@ void PlaylistDock::buildUi() {
     };
     shortcut(QKeySequence::Undo, &PlaylistDock::onUndo);
     shortcut(QKeySequence::Redo, &PlaylistDock::onRedo);
-    auto* findShortcut = new QShortcut(QKeySequence(QKeySequence::Find), this);
+    auto* findShortcut = new QShortcut(QKeySequence(QKeySequence::Find), root);
     findShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(findShortcut, &QShortcut::activated, this, [this]() {
-        if (filterEdit_) filterEdit_->setFocus(Qt::ShortcutFocusReason);
-    });
+    connect(findShortcut, &QShortcut::activated, root, openSearch);
 
     lastTransportState_ = -1; // the button is new; whatever it showed is gone
     updatePlaylistCombo();
