@@ -2317,9 +2317,9 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     auto sortItems = [this, applyOrder](int mode) {
         std::vector<int> order(playlist_.size());
         std::iota(order.begin(), order.end(), 0);
-        auto slots = selectedRows();
-        if (slots.size() < 2) slots = order;
-        auto sorted = slots;
+        auto targetRows = selectedRows();
+        if (targetRows.size() < 2) targetRows = order;
+        auto sorted = targetRows;
         const auto& items = playlist_.items();
         if (mode == 0) std::reverse(sorted.begin(), sorted.end());
         else if (mode == 2) std::shuffle(sorted.begin(), sorted.end(), rng_);
@@ -2346,7 +2346,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                 return collator.compare(keys[a], keys[b]) < 0;
             });
         }
-        for (size_t i = 0; i < slots.size(); ++i) order[slots[i]] = sorted[i];
+        for (size_t i = 0; i < targetRows.size(); ++i) order[targetRows[i]] = sorted[i];
         applyOrder(order);
     };
     const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder"};
