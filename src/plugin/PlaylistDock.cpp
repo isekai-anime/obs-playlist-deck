@@ -179,12 +179,12 @@ protected:
         const int span = groove.width() - handle.width();
         if (span <= 0) return;
         QPainter painter(this);
-        painter.setPen(QPen(palette().color(QPalette::Text), 1));
+        painter.setPen(QPen(palette().color(QPalette::Text), 2, Qt::SolidLine, Qt::FlatCap));
         for (const auto& marker : chapterMarkers_) {
             const int x = groove.left() + handle.width() / 2 +
                 QStyle::sliderPositionFromValue(minimum(), maximum(), marker.first, span, opt.upsideDown);
             if (marker.first > 0 && marker.first < 1000 && !handle.contains(QPoint(x, groove.center().y())))
-                painter.drawLine(x, groove.top(), x, groove.bottom());
+                painter.drawLine(x, groove.center().y() - 3, x, groove.center().y() + 4);
         }
     }
     bool event(QEvent* event) override {
@@ -1016,6 +1016,7 @@ void PlaylistDock::buildUi() {
     seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
     seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
         [seekSlider](const QList<QPair<int, QString>>& markers) { seekSlider->setChapterMarkers(markers); });
+    seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(4, 0, 0, 0);
     seekRow->setSpacing(0);
@@ -3279,6 +3280,7 @@ void PlaylistDock::onOpenSettings() {
     if (seekPreview_) {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
         seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
+        seekPreview_->setChapterSkipWords(settings_.chapterSkipWords);
     }
     saveSettings();
     if (langChanged) applyLocaleAndRebuild();
