@@ -193,7 +193,7 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     chapterSkipWords_->setAccessibleName(T("Settings.ChapterSkipWords"));
     inner->addWidget(chapterSkipWords_);
     inner->addWidget(captionLabel(T("Settings.ChapterSkipPending")));
-    inner->addWidget(option(T("Settings.OfflineSkip"), T("Settings.OfflineSkipTip"), false, &offlineSkip_));
+    inner->addWidget(option(T("Settings.OfflineSkip"), T("Settings.OfflineSkipTip"), current.chapterAutoSkip, &offlineSkip_));
 #endif
 
     bodyCol->addStretch(1);
@@ -294,8 +294,6 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     outer->addLayout(buttonRow);
 }
 
-bool SettingsDialog::offlineSkipRequested() const { return offlineSkip_ && offlineSkip_->isChecked(); }
-
 int SettingsDialog::selectedTab() const { return tabs_ ? tabs_->currentIndex() : 0; }
 
 DeckSettings SettingsDialog::result() const {
@@ -307,6 +305,7 @@ DeckSettings SettingsDialog::result() const {
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
     if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
+    if (offlineSkip_) out.chapterAutoSkip = offlineSkip_->isChecked();
     if (chapterSkipWords_) out.chapterSkipWords = chapterSkipWords_->text();
     if (seekPreview_) {
         out.seekPreviewEnabled = seekPreview_->isChecked();
