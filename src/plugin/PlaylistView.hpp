@@ -29,6 +29,7 @@ signals:
     void renameRequested();
 
 protected:
+    bool viewportEvent(QEvent* event) override;
     void startDrag(Qt::DropActions supportedActions) override;
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
