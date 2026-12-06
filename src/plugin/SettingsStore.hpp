@@ -35,6 +35,7 @@ struct DeckSettings {
     QString playlistFont = QStringLiteral("Segoe UI Symbol");
     int playlistFontSize = 10;
     int floatingOpacity = 100;
+    bool chapterMarkersEnabled = false;
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
     int seekPreviewDelayMs = 800;
