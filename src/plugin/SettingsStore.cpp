@@ -91,7 +91,7 @@ DeckSettings SettingsStore::loadSettings() const {
     const int previewWidth = o.value("seekPreviewWidth").toInt(320);
     out.seekPreviewWidth = (previewWidth == 240 || previewWidth == 400) ? previewWidth : 320;
     const int previewDelay = o.value("seekPreviewDelayMs").toInt(300);
-    out.seekPreviewDelayMs = (previewDelay == 200 || previewDelay == 300 || previewDelay == 500 || previewDelay == 800 || previewDelay == 1000 || previewDelay == 1500 || previewDelay == 2000) ? previewDelay : 300;
+    out.seekPreviewDelayMs = (previewDelay == 100 || previewDelay == 200 || previewDelay == 300 || previewDelay == 500 || previewDelay == 800 || previewDelay == 1000 || previewDelay == 1500 || previewDelay == 2000) ? previewDelay : 300;
     out.lastDir = o.value("lastDir").toString();
     return out;
 }
