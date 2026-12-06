@@ -31,8 +31,8 @@ public:
     void configureChapters(bool enabled, ChapterMarkers markers = {});
     void clearChapters();
     void setChapterSkipWords(const QString& words);
-    void armOfflineSkip(bool enabled);
-    qint64 takeOfflineSkip(qint64 positionMs, bool permitted);
+    void configureAutoSkip(bool enabled);
+    qint64 takeAutoSkip(qint64 positionMs, bool permitted);
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 private:
@@ -50,7 +50,8 @@ private:
     ValueAt valueAt_;
     QString chapterText(qint64 ms, bool range) const;
     QStringList skipWords_;
-    bool offlineSkipArmed_ = false;
+    bool autoSkipEnabled_ = false;
+    QElapsedTimer skipCooldown_;
     QList<int> attemptedChapters_;
     bool skipCandidate(const QString& title) const;
     void publishChapterMarkers();
