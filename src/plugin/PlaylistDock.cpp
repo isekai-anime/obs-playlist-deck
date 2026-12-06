@@ -487,6 +487,7 @@ void PlaylistDock::setupFloatingAppearance() {
     if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
         // Set before OBS restores its saved floating state / creates the native window.
         dock->setAttribute(Qt::WA_TranslucentBackground, true);
+        dock->installEventFilter(this);
         const QPointer<QWidget> original(dock->titleBarWidget());
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
@@ -503,7 +504,7 @@ void PlaylistDock::setupFloatingAppearance() {
             "QPushButton { color:#eeeeee; background:transparent; border:0; padding:0; }"
             "QPushButton:hover { background:#b63d3d; }"));
         auto* row = new QHBoxLayout(bar);
-        row->setContentsMargins(8, 0, 2, 0);
+        row->setContentsMargins(9, 0, 2, 0);
         row->setSpacing(8);
         auto* title = new QLabel(dock->windowTitle(), bar);
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -708,6 +709,25 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // The translucent dock can expose the desktop in the pixels between its
+    // custom title and content widgets. Paint only that uncovered region;
+    // never paint underneath the list viewport or intercept input events.
+    if (watched == parentWidget() && event->type() == QEvent::Paint) {
+        auto* dock = qobject_cast<QDockWidget*>(watched);
+        if (dock && dock->isFloating() && dock->isWindow() && dock->titleBarWidget() &&
+            dock->titleBarWidget()->objectName() == QStringLiteral("pldFloatingTitle")) {
+            QRegion uncovered(dock->rect());
+            if (auto* body = dock->widget())
+                uncovered -= QRegion(QRect(body->mapTo(dock, QPoint(0, 0)), body->size()));
+            auto* bar = dock->titleBarWidget();
+            uncovered -= QRegion(QRect(bar->mapTo(dock, QPoint(0, 0)), bar->size()));
+            QPainter painter(dock);
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.setClipRegion(uncovered.intersected(static_cast<QPaintEvent*>(event)->region()));
+            painter.fillRect(dock->rect(), QColor(17, 17, 17, 255));
+            return true;
+        }
+    }
     if (watched == updateLink_ && event->type() == QEvent::MouseButtonRelease) {
         QDesktopServices::openUrl(QUrl(QString::fromUtf8(kReleasesUrl)));
         return true;
@@ -770,6 +790,7 @@ void PlaylistDock::buildUi() {
     // stingers. The picker is one row; everything else about a playlist lives
     // behind its menu, so a narrow dock does not grow a panel for it.
     auto* libRow = new QHBoxLayout();
+    libRow->setContentsMargins(5, 0, 0, 0);
     libRow->setSpacing(4);
     libRow->addWidget(inlineLabel(T("Section.Playlists")));
     playlistCombo_ = new QComboBox();
@@ -807,10 +828,11 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(6, 3, 6, 3);
+    cardCol->setContentsMargins(0, 3, 6, 3);
     cardCol->setSpacing(2);
 
     auto* titleRow = new QHBoxLayout();
+    titleRow->setContentsMargins(4, 0, 0, 0);
     titleRow->setSpacing(6);
     auto* nowTitle = new ElidedLabel(T("Card.Idle"));
     nowTitle_ = nowTitle;
@@ -833,7 +855,11 @@ void PlaylistDock::buildUi() {
     seek_->setValue(0);
     seek_->setAccessibleName(T("Card.Progress"));
     seek_->setToolTip(T("Card.Progress"));
-    cardCol->addWidget(seek_);
+    auto* seekRow = new QHBoxLayout();
+    seekRow->setContentsMargins(4, 0, 0, 0);
+    seekRow->setSpacing(0);
+    seekRow->addWidget(seek_);
+    cardCol->addLayout(seekRow);
 
     timeLabel_ = new QLabel();
     // Tabular figures: a proportional font makes the counter jitter as digits
@@ -928,7 +954,7 @@ void PlaylistDock::buildUi() {
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
     opsRow->setSpacing(2);
-    opsRow->setContentsMargins(0, 0, 7, 0);
+    opsRow->setContentsMargins(1, 0, 7, 0);
     auto* addBtn = mk(":/icons/plus.svg", T("Btn.Add"), T("Tip.Add"));
     auto* rmBtn = mk(":/icons/minus.svg", T("Btn.Remove"), T("Tip.Remove"));
     auto* upBtn = mk(":/icons/chevron-up.svg", T("Btn.Up"), T("Tip.Up"));
@@ -961,6 +987,7 @@ void PlaylistDock::buildUi() {
 
     // ---- End-of-clip mode and playlist files, one row ---------------------
     auto* endRow = new QHBoxLayout();
+    endRow->setContentsMargins(5, 0, 0, 0);
     endRow->setSpacing(4);
     endRow->addWidget(inlineLabel(T("OnEnd.Label")));
     endCombo_ = new QComboBox();
