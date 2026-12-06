@@ -495,7 +495,7 @@ void PlaylistDock::setupFloatingAppearance() {
         bar->setAttribute(Qt::WA_StyledBackground);
         bar->setStyleSheet(QStringLiteral(
             "QWidget#pldFloatingTitle { background:#111111; border:0; }"
-            "QLabel { color:#eeeeee; background:transparent; }"
+            "QLabel { color:#eeeeee; background:transparent; font-size:14px; font-weight:600; }"
             "QSlider::groove:horizontal { height:2px; background:#51555d; border:0; }"
             "QSlider::sub-page:horizontal { background:#4f8cff; }"
             "QSlider::add-page:horizontal { background:#51555d; }"
@@ -520,6 +520,7 @@ void PlaylistDock::setupFloatingAppearance() {
         row->addWidget(opacity);
         auto* close = new QPushButton(QStringLiteral("\u00d7"), bar);
         close->setFixedSize(22, 22);
+        close->setStyleSheet(QStringLiteral("QPushButton { font-size:18px; font-weight:400; }"));
         close->setAccessibleName(QStringLiteral("Close"));
         close->setVisible(dock->features().testFlag(QDockWidget::DockWidgetClosable));
         row->addWidget(close);
