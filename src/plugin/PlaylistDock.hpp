@@ -201,6 +201,7 @@ private:
     void applyFilter();
     void moveSearch(int direction);
     void updateNowPlaying();
+    void updateNowPlayingTitle();
     void updateTotals();
     void updateSelectedTotals();
     void updateTransportIcons();
@@ -327,6 +328,7 @@ private:
     QComboBox* endCombo_ = nullptr;
     QFrame* card_ = nullptr;
     QLabel* nowTitle_ = nullptr;
+    QLabel* nowState_ = nullptr;
     QLabel* nowMeta_ = nullptr;
     QLabel* upNext_ = nullptr;
     QSlider* seek_ = nullptr;
