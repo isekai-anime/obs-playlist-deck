@@ -35,6 +35,7 @@ struct DeckSettings {
     QString playlistFont = QStringLiteral("Segoe UI Symbol");
     int playlistFontSize = 10;
     int floatingOpacity = 100;
+    int settingsTab = 0;
     bool chapterMarkersEnabled = false;
     QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending");
     bool seekPreviewEnabled = false;
