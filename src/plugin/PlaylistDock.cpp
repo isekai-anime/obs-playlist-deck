@@ -91,6 +91,12 @@
 #include <cstring>
 #include <set>
 #include <utility>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #ifndef PLD_VERSION
 #define PLD_VERSION "0.0.0"
@@ -99,6 +105,25 @@
 using namespace pld;
 
 namespace {
+#ifdef Q_OS_WIN
+constexpr wchar_t kDeckSnapProperty[] = L"PlaylistDeck.FloatingSnap.v1";
+struct DeckSnapWindows {
+    HWND self;
+    QList<RECT> rects;
+    int visited = 0;
+};
+BOOL CALLBACK collectDeckSnapWindows(HWND hwnd, LPARAM param) {
+    auto& c = *reinterpret_cast<DeckSnapWindows*>(param);
+    if (++c.visited > 512 || c.rects.size() >= 32) return FALSE;
+    if (hwnd == c.self || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
+        !GetPropW(hwnd, kDeckSnapProperty)) return TRUE;
+    RECT r{};
+    if (GetWindowRect(hwnd, &r) && r.right > r.left && r.bottom > r.top)
+        c.rects.append(r);
+    return TRUE;
+}
+#endif
+
 const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-deck/releases";
 
 // Localized string lookup (falls back to the key if a translation is missing).
@@ -692,6 +717,10 @@ void PlaylistDock::setupFloatingAppearance() {
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
                 dock->setStyleSheet(originalDockStyle);
             }
+#ifdef Q_OS_WIN
+            if (dock->isFloating() && dock->isWindow())
+                SetPropW(reinterpret_cast<HWND>(dock->winId()), kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+#endif
             applyPlaylistBackground();
         };
         connect(dock, &QDockWidget::topLevelChanged, this, [this, sync](bool) {
@@ -858,7 +887,7 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
-    // Limit magnetic alignment to interactive floating-dock moves/resizes.
+    // No background enumeration: only react to interactive floating-dock geometry.
     if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
         (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
         (QApplication::mouseButtons() & Qt::LeftButton)) {
@@ -867,46 +896,104 @@ bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
             const QRect f = dock->frameGeometry();
             const QPoint cursor = QCursor::pos();
             const bool resizing = event->type() == QEvent::Resize;
-            QList<QRect> targets;
-            if (auto* screen = QGuiApplication::screenAt(cursor)) targets.append(screen->availableGeometry());
+            struct Target { QRect rect; bool screen; };
+            QList<Target> targets;
+            if (auto* screen = QGuiApplication::screenAt(cursor))
+                targets.append(Target{screen->availableGeometry(), true});
             for (auto* w : QApplication::topLevelWidgets()) {
                 if (targets.size() >= 64) break;
                 if (w != dock && w->isVisible() && !w->isMinimized() &&
                     (w->windowType() == Qt::Window || w->windowType() == Qt::Tool) &&
-                    !dock->isAncestorOf(w)) targets.append(w->frameGeometry());
+                    !dock->isAncestorOf(w)) targets.append(Target{w->frameGeometry(), false});
             }
-            constexpr int distance = 10;
-            int dx = 0, dy = 0, bestX = distance+1, bestY = distance+1;
-            const bool left = qAbs(cursor.x()-f.left()) <= 20;
-            const bool right = qAbs(cursor.x()-f.right()) <= 20;
-            const bool top = qAbs(cursor.y()-f.top()) <= 20;
-            const bool bottom = qAbs(cursor.y()-f.bottom()) <= 20;
-            for (const QRect& t : targets) {
-                if (f.bottom() >= t.top()-distance && f.top() <= t.bottom()+distance) {
-                    for (int a : {f.left(), f.right()+1}) {
-                        if (resizing && !((a==f.left() && left)||(a==f.right()+1 && right))) continue;
-                        for (int b : {t.left(),t.right()+1}) if (qAbs(b-a)<bestX) { bestX=qAbs(b-a); dx=b-a; }
-                    }
-                }
-                if (f.right() >= t.left()-distance && f.left() <= t.right()+distance) {
-                    for (int a : {f.top(),f.bottom()+1}) {
-                        if (resizing && !((a==f.top() && top)||(a==f.bottom()+1 && bottom))) continue;
-                        for (int b : {t.top(),t.bottom()+1}) if (qAbs(b-a)<bestY) { bestY=qAbs(b-a); dy=b-a; }
-                    }
+#ifdef Q_OS_WIN
+            const HWND self = reinterpret_cast<HWND>(dock->winId());
+            SetPropW(self, kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+            RECT nativeSelf{};
+            if (GetWindowRect(self, &nativeSelf)) {
+                DeckSnapWindows windows{self};
+                EnumWindows(collectDeckSnapWindows, reinterpret_cast<LPARAM>(&windows));
+                const qreal scale = dock->devicePixelRatioF();
+                if (scale > 0) for (const RECT& r : windows.rects) {
+                    const int x = f.x() + qRound((r.left-nativeSelf.left)/scale);
+                    const int y = f.y() + qRound((r.top-nativeSelf.top)/scale);
+                    const int right = f.x() + qRound((r.right-nativeSelf.left)/scale);
+                    const int bottom = f.y() + qRound((r.bottom-nativeSelf.top)/scale);
+                    targets.append(Target{QRect(x,y,right-x,bottom-y), false});
                 }
             }
-            if (dx || dy) {
-                snappingDock_ = true;
-                if (!resizing) dock->move(dock->pos()+QPoint(dx,dy));
+#endif
+            constexpr int acquire = 6, release = 12;
+            const int l=f.left(), r=f.right()+1, t=f.top(), b=f.bottom()+1;
+            const bool useL=!resizing || (qAbs(cursor.x()-l)<=20 && qAbs(cursor.x()-l)<qAbs(cursor.x()-r));
+            const bool useR=!resizing || (!useL && qAbs(cursor.x()-r)<=20);
+            const bool useT=!resizing || (qAbs(cursor.y()-t)<=20 && qAbs(cursor.y()-t)<qAbs(cursor.y()-b));
+            const bool useB=!resizing || (!useT && qAbs(cursor.y()-b)<=20);
+            // Retain an existing edge until the raw proposal is beyond the
+            // release distance; clear after a pause or a changed operation.
+            if (!snapTick_.isValid() || snapTick_.elapsed()>350 || snapResize_!=resizing) {
+                snapSideX_=snapSideY_=0;
+            }
+            snapTick_.restart();
+            snapResize_=resizing;
+            struct Choice { int delta=0, side=0, edge=0, score=1000; };
+            Choice x,y;
+            auto offer = [&](Choice& c,int from,int to,int side,bool adjacent,int oldSide,int oldEdge) {
+                const int d=to-from;
+                const bool locked=side==oldSide && to==oldEdge;
+                if (qAbs(d)>(locked?release:acquire)) return;
+                const int score=(locked?0:100)+(adjacent?0:20)+qAbs(d);
+                if(score<c.score) c=Choice{d,side,to,score};
+            };
+            for(const auto& target:targets) {
+                const QRect a=target.rect;
+                const int al=a.left(), ar=a.right()+1, at=a.top(), ab=a.bottom()+1;
+                // Require real overlap for contact; allow near-corner alignment
+                // only when the perpendicular edges are already close.
+                const int overlapY=qMin(b,ab)-qMax(t,at);
+                const int overlapX=qMin(r,ar)-qMax(l,al);
+                if(target.screen || overlapY>0 || qAbs(b-at)<=acquire || qAbs(t-ab)<=acquire) {
+                    if(useL) {
+                        offer(x,l,target.screen?al:ar,-1,true,snapSideX_,snapEdgeX_);
+                        if(!target.screen) offer(x,l,al,-1,false,snapSideX_,snapEdgeX_);
+                    }
+                    if(useR) {
+                        offer(x,r,target.screen?ar:al,1,true,snapSideX_,snapEdgeX_);
+                        if(!target.screen) offer(x,r,ar,1,false,snapSideX_,snapEdgeX_);
+                    }
+                }
+                if(target.screen || overlapX>0 || qAbs(r-al)<=acquire || qAbs(l-ar)<=acquire) {
+                    if(useT) {
+                        offer(y,t,target.screen?at:ab,-1,true,snapSideY_,snapEdgeY_);
+                        if(!target.screen) offer(y,t,at,-1,false,snapSideY_,snapEdgeY_);
+                    }
+                    if(useB) {
+                        offer(y,b,target.screen?ab:at,1,true,snapSideY_,snapEdgeY_);
+                        if(!target.screen) offer(y,b,ab,1,false,snapSideY_,snapEdgeY_);
+                    }
+                }
+            }
+            snapSideX_=x.side; snapEdgeX_=x.edge;
+            snapSideY_=y.side; snapEdgeY_=y.edge;
+            if(x.delta || y.delta) {
+                snappingDock_=true;
+                if(!resizing) dock->move(dock->pos()+QPoint(x.delta,y.delta));
                 else {
-                    QRect g = dock->geometry();
-                    if (left && !right) g.setLeft(g.left()+dx); else if (right) g.setRight(g.right()+dx);
-                    if (top && !bottom) g.setTop(g.top()+dy); else if (bottom) g.setBottom(g.bottom()+dy);
-                    if (g.width() >= dock->minimumWidth() && g.height() >= dock->minimumHeight() && g.width() <= dock->maximumWidth() && g.height() <= dock->maximumHeight()) dock->setGeometry(g);
+                    QRect g=dock->geometry();
+                    if(x.side<0) g.setLeft(g.left()+x.delta); else if(x.side>0) g.setRight(g.right()+x.delta);
+                    if(y.side<0) g.setTop(g.top()+y.delta); else if(y.side>0) g.setBottom(g.bottom()+y.delta);
+                    if(g.width()>=dock->minimumWidth() && g.height()>=dock->minimumHeight() &&
+                       g.width()<=dock->maximumWidth() && g.height()<=dock->maximumHeight())
+                        dock->setGeometry(g);
                 }
-                snappingDock_ = false;
+                snappingDock_=false;
             }
         }
+    }
+    if (watched == parentWidget() && (event->type() == QEvent::Hide ||
+        event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::WindowDeactivate)) {
+        snapSideX_=snapSideY_=0;
+        snapTick_.invalidate();
     }
     // The translucent dock can expose the desktop in the pixels between its
     // custom title and content widgets. Paint only that uncovered region;
@@ -1913,7 +2000,7 @@ void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destina
         if (!mediapath::isMediaFile(p)) continue;
         // The same file twice in one playlist helps nobody, and a watched folder
         // would otherwise add its contents again on every change.
-        if (known.count(p)) continue;
+        if (settings_.preventDuplicateAdds && known.count(p)) continue;
         known.insert(p);
         added << f;
     }
@@ -2112,8 +2199,7 @@ void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     std::vector<PlaylistItem> moved;
     std::vector<PlaylistItem> rest;
     const int current = playlist_.currentIndex();
-    std::string currentPath;
-    if (current >= 0 && current < playlist_.size()) currentPath = playlist_.items()[current].path;
+    int movedCurrent = -1, restCurrent = -1;
 
     // Rebuild the order explicitly: the dragged rows come out, and go back in at
     // the destination, counted among the rows that stayed put.
@@ -2121,6 +2207,10 @@ void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     for (int i = 0; i < playlist_.size(); ++i) {
         const bool dragged = rows.contains(i);
         if (dragged && i < destination) --insertAt;
+        if (i == current) {
+            if (dragged) movedCurrent = static_cast<int>(moved.size());
+            else restCurrent = static_cast<int>(rest.size());
+        }
         (dragged ? moved : rest).push_back(playlist_.items()[i]);
     }
     if (moved.empty()) return;
@@ -2135,16 +2225,9 @@ void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
     reordered.insert(reordered.end(), rest.begin() + insertAt, rest.end());
 
     playlist_.setItems(std::move(reordered));
-    // The item that was playing keeps playing: it is found again by path, not by
-    // the position it used to occupy.
-    if (!currentPath.empty()) {
-        for (int i = 0; i < playlist_.size(); ++i) {
-            if (playlist_.items()[i].path == currentPath) {
-                playlist_.setCurrent(i);
-                break;
-            }
-        }
-    }
+    // Preserve the actual row, even when two entries have the same path.
+    if (movedCurrent >= 0) playlist_.setCurrent(insertAt + movedCurrent);
+    else if (restCurrent >= 0) playlist_.setCurrent(restCurrent + (restCurrent >= insertAt ? static_cast<int>(moved.size()) : 0));
     engine_.playlistChanged();
     rebuildList();
     // Modified 2026-12-05: preserve the dragged items, not their old row numbers.
