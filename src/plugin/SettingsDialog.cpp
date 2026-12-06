@@ -182,6 +182,9 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent)
     seekPreviewDelay_->setEnabled(current.seekPreviewEnabled);
     connect(seekPreview_, &QCheckBox::toggled, seekPreviewWidth_, &QWidget::setEnabled);
     connect(seekPreview_, &QCheckBox::toggled, seekPreviewDelay_, &QWidget::setEnabled);
+    bodyCol->addWidget(group(T("Settings.ChapterMarkers"), &inner));
+    inner->addWidget(option(T("Settings.ChapterMarkersEnable"), T("Settings.ChapterMarkersTip"),
+                            current.chapterMarkersEnabled, &chapterMarkers_));
 #endif
 
     bodyCol->addStretch(1);
@@ -288,6 +291,7 @@ DeckSettings SettingsDialog::result() const {
     out.enableProbe = probe_->isChecked();
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
+    if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
     if (seekPreview_) {
         out.seekPreviewEnabled = seekPreview_->isChecked();
         out.seekPreviewWidth = seekPreviewWidth_->currentData().toInt();
