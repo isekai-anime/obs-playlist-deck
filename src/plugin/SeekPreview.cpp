@@ -424,18 +424,9 @@ bool SeekPreview::eventFilter(QObject* watched, QEvent* event) {
         cancel();
         break;
     case QEvent::ToolTip:
-        // Only this slider's ordinary tooltip is suppressed when preview is
-        // actually possible; playlist row tooltips are unchanged.
-        if (hovering_ && !readTarget_().path.isEmpty()) {
-            if (popup_ && popup_->isVisible()) return true;
-            const auto* help = static_cast<QHelpEvent*>(event);
-            const Target t = readTarget_();
-            const int v = valueAt_(help->pos().x());
-            const QString tip = v >= 0 && v <= 1000 && t.durationMs > 0
-                ? chapterText(t.durationMs / 1000 * v + (t.durationMs % 1000) * v / 1000, true) : QString();
-            if (!tip.isEmpty()) QToolTip::showText(help->globalPos(), tip.toHtmlEscaped().replace(QStringLiteral("\n"), QStringLiteral("<br>")), slider_);
-            return true;
-        }
+        // With frame preview enabled, the chapter title belongs only to that
+        // popup, not a second tooltip. The preview-off path above is unchanged.
+        if (hovering_ && !readTarget_().path.isEmpty()) return true;
         break;
     default: break;
     }
