@@ -40,6 +40,17 @@ bool SettingsStore::writeAtomically(const QString& path, const QByteArray& bytes
     return f.commit();
 }
 
+QJsonObject SettingsStore::loadPlaybackRecord() const {
+    QFile f(configPath("last-playback.json"));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 32768) return {};
+    const auto doc = QJsonDocument::fromJson(f.read(32768));
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+bool SettingsStore::savePlaybackRecord(const QJsonObject& record) const {
+    const QString path = configPath("last-playback.json");
+    const QByteArray bytes = QJsonDocument(record).toJson(QJsonDocument::Compact);
+    return !path.isEmpty() && bytes.size() <= 32768 && writeAtomically(path, bytes);
+}
 QString SettingsStore::settingsPath() const { return configPath("settings.json"); }
 QString SettingsStore::libraryPath() const { return configPath("library.json"); }
 
