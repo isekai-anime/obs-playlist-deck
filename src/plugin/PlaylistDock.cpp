@@ -475,7 +475,7 @@ void PlaylistDock::setupFloatingAppearance() {
         bar->setFixedHeight(24);
         bar->setAttribute(Qt::WA_StyledBackground);
         bar->setStyleSheet(QStringLiteral(
-            "QWidget#pldFloatingTitle { background:#111111; border:0; }"
+            "QWidget#pldFloatingTitle { background:#111111; border:0; border-radius:0px; }"
             "QLabel { color:#eeeeee; background:transparent; font-size:14px; font-weight:600; }"
             "QSlider::groove:horizontal { height:2px; background:#51555d; border:0; }"
             "QSlider::sub-page:horizontal { background:#4f8cff; }"
@@ -525,7 +525,7 @@ void PlaylistDock::setupFloatingAppearance() {
             if (obsShutdown_) return;
             if (dock->isFloating() && dock->isWindow()) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
-                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; padding:0; background:transparent; } QDockWidget::title { border:0; padding:0; margin:0; background:#111111; }"));
+                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; border-radius:0px; padding:0; background:transparent; } QDockWidget::title { border:0; border-radius:0px; padding:0; margin:0; background:#111111; }"));
             } else {
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
                 dock->setStyleSheet(originalDockStyle);
@@ -1343,7 +1343,7 @@ void PlaylistDock::updateNowPlaying() {
         if (seek_ && !seek_->isSliderDown()) seek_->setValue(0);
         if (timeLabel_) timeLabel_->clear();
     } else {
-        nowTitle_->setText(QString::fromStdString(it->title));
+        nowTitle_->setText(QFileInfo(QString::fromStdString(it->path)).fileName());
         nowTitle_->setToolTip(QString::fromStdString(it->path));
         nowTitle_->show();
         nowMeta_->setText(QString::fromStdString(formatDuration(it->durationMs)));
