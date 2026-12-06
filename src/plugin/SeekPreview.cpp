@@ -16,6 +16,8 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QImage>
+#include <QHelpEvent>
+#include <QFontMetrics>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -297,6 +299,25 @@ void SeekPreview::configureChapters(bool enabled, ChapterMarkers markers) {
     chapterEnabled_ = enabled;
     clearChapters();
 }
+void SeekPreview::setChapterSkipWords(const QString& words) {
+    skipWords_ = words.left(1024).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (auto& word : skipWords_) word = word.trimmed();
+    skipWords_.removeAll(QString());
+}
+QString SeekPreview::chapterText(qint64 ms, bool range) const {
+    if (!chapterEnabled_ || chapters_.isEmpty() || ms < 0) return {};
+    const Target t = readTarget_();
+    if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) return {};
+    for (const auto& ch : chapters_) {
+        const long double start = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
+        const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
+        if (ms < start || ms >= end || ch.title.isEmpty()) continue;
+        if (!range) return ch.title;
+        return ch.title + QStringLiteral("\n") + timeText(static_cast<qint64>(start)) +
+            QStringLiteral(" - ") + timeText(static_cast<qint64>(end));
+    }
+    return {};
+}
 void SeekPreview::clearChapters() {
     chapterPoll_.stop();
     chapterDecode_.reset();
@@ -373,7 +394,19 @@ void SeekPreview::validateTarget() {
 }
 
 bool SeekPreview::eventFilter(QObject* watched, QEvent* event) {
-    if (watched != slider_.data() || !enabled_) return QObject::eventFilter(watched, event);
+    if (watched != slider_.data()) return QObject::eventFilter(watched, event);
+    if (event->type() == QEvent::ToolTip && chapterEnabled_ && !enabled_) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const int v = valueAt_(help->pos().x());
+        const Target t = readTarget_();
+        const QString tip = v >= 0 && v <= 1000 && t.durationMs > 0
+            ? chapterText(t.durationMs / 1000 * v + (t.durationMs % 1000) * v / 1000, true) : QString();
+        if (!tip.isEmpty()) {
+            QToolTip::showText(help->globalPos(), tip.toHtmlEscaped().replace(QStringLiteral("\n"), QStringLiteral("<br>")), slider_);
+            return true;
+        }
+    }
+    if (!enabled_) return QObject::eventFilter(watched, event);
     switch (event->type()) {
     case QEvent::Enter:
         hoverAt(slider_->mapFromGlobal(QCursor::pos()));
@@ -393,7 +426,16 @@ bool SeekPreview::eventFilter(QObject* watched, QEvent* event) {
     case QEvent::ToolTip:
         // Only this slider's ordinary tooltip is suppressed when preview is
         // actually possible; playlist row tooltips are unchanged.
-        if (hovering_ && !readTarget_().path.isEmpty()) return true;
+        if (hovering_ && !readTarget_().path.isEmpty()) {
+            if (popup_ && popup_->isVisible()) return true;
+            const auto* help = static_cast<QHelpEvent*>(event);
+            const Target t = readTarget_();
+            const int v = valueAt_(help->pos().x());
+            const QString tip = v >= 0 && v <= 1000 && t.durationMs > 0
+                ? chapterText(t.durationMs / 1000 * v + (t.durationMs % 1000) * v / 1000, true) : QString();
+            if (!tip.isEmpty()) QToolTip::showText(help->globalPos(), tip.toHtmlEscaped().replace(QStringLiteral("\n"), QStringLiteral("<br>")), slider_);
+            return true;
+        }
         break;
     default: break;
     }
@@ -463,7 +505,10 @@ void SeekPreview::showFrame(const QByteArray& bytes) {
         font.setPointSize(9);
         p.setFont(font);
         p.setPen(Qt::white);
-        p.drawText(strip, Qt::AlignCenter, timeText(requestedMs_));
+        const QString chapter = chapterText(requestedMs_, false);
+        const QString line = chapter.isEmpty() ? timeText(requestedMs_) : chapter + QStringLiteral("  |  ") + timeText(requestedMs_);
+        p.drawText(strip.adjusted(4, 0, -4, 0), Qt::AlignCenter,
+            p.fontMetrics().elidedText(line, Qt::ElideRight, strip.width() - 8));
     }
     if (!popup_) {
         popup_ = new QLabel(slider_, Qt::ToolTip | Qt::FramelessWindowHint |
