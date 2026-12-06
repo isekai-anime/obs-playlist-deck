@@ -1210,18 +1210,15 @@ void PlaylistDock::playIndex(int row) {
 void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     const int row = result.index;
-    const QString title = (row >= 0 && row < playlist_.size()) ? itemText(row) : QString();
 
     switch (result.outcome) {
     case pld::PlaybackOutcome::Started:
-        setStatus(T("Status.Playing").arg(title), StatusKind::Success);
         captureRow_ = row;
         capturePath_ = row >= 0 ? QString::fromStdString(playlist_.items()[row].path) : QString();
         captureRetries_ = 0;
         emitVendorItemStarted();
         break;
     case pld::PlaybackOutcome::Staged:
-        setStatus(T("Status.StagedLoaded").arg(title), StatusKind::Info);
         // The pause is repeated when the source reports it started, because a
         // large or remote file may not have opened yet. Waiting for the signal
         // replaces a pair of guessed timers that let heavy clips slip on air.
@@ -1231,7 +1228,6 @@ void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
         captureRetries_ = 0;
         break;
     case pld::PlaybackOutcome::StagePending:
-        setStatus(T("Status.ClipEndedStaged"), StatusKind::Info);
         break;
     case pld::PlaybackOutcome::Stopped: {
         // Only the engine stops on its own, and only at the end of the list.
