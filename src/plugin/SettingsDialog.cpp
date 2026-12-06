@@ -170,6 +170,8 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent, con
     });
     inner->addWidget(resetFont);
     refreshPreview();
+    bodyCol->addWidget(group(T("Settings.FileAddition"), &inner));
+    inner->addWidget(option(T("Settings.PreventDuplicateAdds"), T("Settings.PreventDuplicateAddsTip"), current.preventDuplicateAdds, &preventDuplicateAdds_));
 
     bodyCol->addStretch(1);
     bodyCol = page(T("Settings.TabPlayback"));
@@ -339,6 +341,7 @@ DeckSettings SettingsDialog::result() const {
     out.playlistFont = playlistFont_->currentFont().family();
     out.playlistFontSize = playlistFontSize_->value();
     out.enableProbe = probe_->isChecked();
+    out.preventDuplicateAdds = preventDuplicateAdds_->isChecked();
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
     if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
