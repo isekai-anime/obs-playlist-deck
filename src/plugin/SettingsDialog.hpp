@@ -56,6 +56,7 @@ private:
     QFontComboBox* playlistFont_ = nullptr;
     QSpinBox* playlistFontSize_ = nullptr;
     QCheckBox* probe_ = nullptr;
+    QCheckBox* preventDuplicateAdds_ = nullptr;
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;
     QCheckBox* chapterMarkers_ = nullptr;
