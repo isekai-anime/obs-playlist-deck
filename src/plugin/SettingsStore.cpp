@@ -184,15 +184,17 @@ void SettingsStore::backupLibrary(bool force) {
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!force && lastBackupMs_ != 0 && now - lastBackupMs_ < kBackupIntervalMs) return;
-    lastBackupMs_ = now;
-
     const QString stamp = QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
     QFile in(source);
     if (!in.open(QIODevice::ReadOnly)) return;
     const QByteArray raw = in.readAll();
     in.close();
     if (raw.isEmpty()) return;
-    writeAtomically(dir + "/library-" + stamp + ".json", raw);
+    if (!writeAtomically(dir + "/library-" + stamp + ".json", raw)) {
+        blog(LOG_WARNING, "[obs-playlist-deck] library backup failed");
+        return;
+    }
+    lastBackupMs_ = now;
 
     // Oldest first, so the tail beyond the cap is what goes.
     QDir folder(dir);
