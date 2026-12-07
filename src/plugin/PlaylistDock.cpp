@@ -1601,6 +1601,7 @@ void PlaylistDock::buildUi() {
         } else if (action == Action::Resume) {
             // Resume explicitly, never toggle based on a second state sample.
             recordPlayback(true);
+            engine_.resumeAfterStop();
             controller_.play();
             updateTransportIcons();
             QTimer::singleShot(kDurationRetryMs, this, [this]() { updateTransportIcons(); });
@@ -2021,7 +2022,9 @@ void PlaylistDock::onMediaStarted() {
 }
 
 void PlaylistDock::onMediaEnded() {
+    if (obsShutdown_) return;
     const auto result = engine_.mediaEnded();
+    if (result.outcome == pld::PlaybackOutcome::Nothing) return;
     if (result.outcome != pld::PlaybackOutcome::Nothing) {
         if (store_.savePlaybackRecord(QJsonObject{})) { recordedPath_.clear(); recordedPosition_ = -1; }
     }
@@ -2462,7 +2465,8 @@ void PlaylistDock::removeRows(std::vector<int> rows) {
         // The item that was playing is gone, so nothing is current any more —
         // and leaving the source playing a clip the playlist no longer knows
         // about is exactly the confusion this avoids.
-        controller_.stop();
+        stagePauseWanted_ = false;
+        engine_.stop();
         setStatus(T("Status.StoppedItemRemoved"), StatusKind::Warning);
     } else {
         setStatus(T("Status.Removed").arg(removed), StatusKind::Info);
@@ -2900,6 +2904,7 @@ void PlaylistDock::onPlaySelected() {
 
 void PlaylistDock::onTogglePlayPause() {
     recordPlayback(true);
+    if (!controller_.isPlaying()) engine_.resumeAfterStop();
     controller_.togglePlayPause();
     // The source reports its new state a moment later; ask again shortly so the
     // glyph does not lie in the meantime.
@@ -2910,8 +2915,8 @@ void PlaylistDock::onTogglePlayPause() {
 void PlaylistDock::onStop() {
     recordPlayback(true);
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
-    engine_.cancelQueuedNext();
-    controller_.stop();
+    stagePauseWanted_ = false;
+    engine_.stop();
     updateTransportIcons();
 }
 
@@ -2963,9 +2968,8 @@ void PlaylistDock::onMuteChanged(bool muted) {
 // frame, so the deck also cuts to a scene the operator nominated.
 void PlaylistDock::onPanic() {
     recordPlayback(true);
-    controller_.stop();
-    engine_.cancelQueuedNext();
-    engine_.cancelStage(); // whatever was staged is not what anyone wants now
+    stagePauseWanted_ = false;
+    engine_.stop(); // cancels pending stage and ignores late end notifications
     updateTransportIcons();
 
     if (settings_.panicScene.isEmpty()) {
