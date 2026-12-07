@@ -213,6 +213,26 @@ TEST_CASE("replacing a playlist cancels old pending playback before installing n
     }
 }
 
+TEST_CASE("worker cancellation reaches media probing and update transfer") {
+    const auto probe = readSource("src/plugin/MediaProbe.cpp");
+    const auto scanner = readSource("src/plugin/MediaScanner.cpp");
+    const auto updater = readSource("src/plugin/UpdateChecker.cpp");
+    CHECK(probe.find("fmt->interrupt_callback") != std::string::npos);
+    CHECK(probe.find("std::chrono::seconds(3)") != std::string::npos);
+    CHECK(scanner.find("return stale(generation);") != std::string::npos);
+    CHECK(updater.find("CURLOPT_XFERINFOFUNCTION") != std::string::npos);
+    CHECK(updater.find("thread_->requestInterruption()") != std::string::npos);
+}
+
+TEST_CASE("queued source callbacks are invalidated by unbind") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto controller = readSource("src/plugin/MediaSourceController.cpp");
+    const auto shutdown = bodyOf(dock, "void PlaylistDock::shutdown()");
+    CHECK(shutdown.find("controller_.unbind()") < shutdown.find("controller_.setOnMediaEnded(nullptr)"));
+    CHECK(bodyOf(controller, "void MediaSourceController::unbind()").find("++bindingGeneration_") != std::string::npos);
+    CHECK(dock.find("generation == controller_.bindingGeneration()") != std::string::npos);
+}
+
 TEST_CASE("shutdown stops dock timers and ignores late callbacks") {
     const auto dock = readSource("src/plugin/PlaylistDock.cpp");
     const auto stop = bodyOf(dock, "void PlaylistDock::shutdown()");
