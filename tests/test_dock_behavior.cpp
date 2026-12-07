@@ -213,6 +213,36 @@ TEST_CASE("replacing a playlist cancels old pending playback before installing n
     }
 }
 
+TEST_CASE("shutdown stops dock timers and ignores late callbacks") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto stop = bodyOf(dock, "void PlaylistDock::shutdown()");
+    for (const char* timer : {"uiTimer_->stop()", "watchTimer_->stop()", "statusTimer_->stop()", "playbackRecordTimer_->stop()", "libraryTimer_->stop()"})
+        CHECK(stop.find(timer) != std::string::npos);
+    for (const char* signature : {"void PlaylistDock::onTick()", "void PlaylistDock::onScanResults", "void PlaylistDock::onMediaStarted()", "void PlaylistDock::programLayoutChanged()", "void PlaylistDock::scanWatchFolder()"})
+        CHECK(bodyOf(dock, signature).find("obsShutdown_") != std::string::npos);
+}
+
+TEST_CASE("scan cache keeps only current playlist paths and empty replacements cancel scans") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    CHECK(bodyOf(dock, "void PlaylistDock::rebuildList()").find("existsCache_.swap(liveCache)") != std::string::npos);
+    const auto scan = bodyOf(dock, "void PlaylistDock::onScanResults");
+    CHECK(scan.find("byPath.constFind(path)") != std::string::npos);
+    CHECK(scan.find("existsCache_.insert(path") != std::string::npos);
+    CHECK(bodyOf(dock, "void PlaylistDock::startScan").find("scanner_->cancelPending()") != std::string::npos);
+}
+
+TEST_CASE("failed backup writes cannot prune earlier backups") {
+    const auto store = readSource("src/plugin/SettingsStore.cpp");
+    const auto body = bodyOf(store, "void SettingsStore::backupLibrary");
+    const auto write = body.find("if (!writeAtomically");
+    const auto prune = body.find("QFile::remove");
+    REQUIRE(write != std::string::npos);
+    REQUIRE(prune != std::string::npos);
+    CHECK(write < prune);
+    CHECK(body.find("return;", write) < prune);
+    CHECK(body.find("lastBackupMs_ = now", write) < prune);
+}
+
 TEST_CASE("panic stops and cuts away") {
     const std::string dock = readSource("src/plugin/PlaylistDock.cpp");
     const std::string body = bodyOf(dock, "void PlaylistDock::onPanic()");
@@ -398,7 +428,11 @@ TEST_CASE("the list is a model and a view, and scan results do not reset it") {
     CHECK(bodyOf(dock, "void PlaylistDock::onRowsMoved").find("recordUndo") != std::string::npos);
     // A reorder keeps playing what was playing, found by path rather than by
     // the row it used to occupy.
-    CHECK(bodyOf(dock, "void PlaylistDock::onRowsMoved").find("currentPath") != std::string::npos);
+    const auto reorder = bodyOf(dock, "void PlaylistDock::onRowsMoved");
+    CHECK(reorder.find("movedCurrent") != std::string::npos);
+    CHECK(reorder.find("restCurrent") != std::string::npos);
+    CHECK(reorder.find("playlist_.setCurrent(insertAt + movedCurrent)") != std::string::npos);
+    CHECK(reorder.find("playlist_.setCurrent(restCurrent +") != std::string::npos);
 }
 
 // F-17. Every button carried an accessibleName and Qt::NoFocus at the same
@@ -569,7 +603,7 @@ TEST_CASE("no icon ships without being used") {
     for (const char* icon : {"plus", "minus", "chevron-up", "chevron-down", "undo", "play",
                              "pause", "stop", "skip-back", "skip-forward", "save", "folder-open",
                              "pencil", "trash", "download", "upload", "refresh", "settings",
-                             "search", "music", "volume", "volume-x", "panic", "library"}) {
+                             "search", "volume", "volume-x", "library"}) {
         CAPTURE(icon);
         const std::string file = std::string("icons/") + icon + ".svg";
         CHECK(qrc.find("<file>" + file + "</file>") != std::string::npos);
@@ -579,7 +613,7 @@ TEST_CASE("no icon ships without being used") {
     size_t entries = 0;
     for (size_t i = qrc.find("<file>"); i != std::string::npos; i = qrc.find("<file>", i + 1))
         ++entries;
-    CHECK(entries == 24);
+    CHECK(entries == 22);
 }
 
 // 1.4.1, order. The undo step for Up/Down was recorded after the move, so it
@@ -643,7 +677,8 @@ TEST_CASE("scenes are picked from the live list, and the automatic switch is opt
     const std::string store = readSource("src/plugin/SettingsStore.hpp");
     const std::string dock = readSource("src/plugin/PlaylistDock.cpp");
 
-    CHECK(dialog.find("QLineEdit") == std::string::npos);
+    CHECK(dialog.find("panicScene_ = new QLineEdit") == std::string::npos);
+    CHECK(dialog.find("autoSwitchScene_ = new QLineEdit") == std::string::npos);
     CHECK(dialog.find("panicScene_ = new SceneComboBox") != std::string::npos);
     CHECK(widgets.find("obs_frontend_get_scenes") != std::string::npos);
     // Read again each time the list is opened.
@@ -679,7 +714,7 @@ TEST_CASE("the version is a fixed label and the update link elides on its own") 
           std::string::npos);
     // ...and the link is a separate label that shortens.
     CHECK(build.find("auto* updateLink = new ElidedLabel()") != std::string::npos);
-    CHECK(build.find("verRow->addWidget(updateLink_, 1)") != std::string::npos);
+    CHECK(build.find("opsRow->insertWidget(8, updateLink_)") != std::string::npos);
 
     // The announcement no longer touches the version label.
     const std::string result = bodyOf(dock, "void PlaylistDock::onUpdateResult");
