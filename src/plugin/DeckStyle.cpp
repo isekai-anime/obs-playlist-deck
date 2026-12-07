@@ -80,6 +80,7 @@ QString sheet(const QPalette& pal) {
     padding: 3px 6px;
 }
 #pldRoot QLineEdit:focus { border: 1px solid %1; }
+#pldRoot QLineEdit#pldSearchEdit:focus { border: 1px solid %6; outline: none; }
 
 #pldRoot QComboBox {
     border: 1px solid %6;
