@@ -898,20 +898,21 @@ void PlaylistDock::clearStalePluginFile() {
 
 // ---- Icons ---------------------------------------------------------------
 
-QIcon PlaylistDock::tintedIcon(const QString& resource) const {
+QIcon PlaylistDock::tintedIcon(const QString& resource, int logical) const {
     const QColor c = resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active"))
         ? pld::style::accent(palette()) : palette().color(QPalette::ButtonText);
     // Rasterizing an SVG twice per button is not free, and a theme switch
     // re-tints every one of them: cache by resource and ink colour.
-    const QString key = resource + QLatin1Char('|') + c.name(QColor::HexArgb);
+    if (logical <= 0) logical = kIconPx;
+    const qreal dpr = devicePixelRatioF();
+    const QString key = resource + QLatin1Char('|') + c.name(QColor::HexArgb) + QLatin1Char('|') + QString::number(logical) + QLatin1Char('|') + QString::number(dpr);
     auto cached = iconCache_.constFind(key);
     if (cached != iconCache_.constEnd()) return cached.value();
 
     QSvgRenderer renderer;
     if (resource.startsWith(QStringLiteral("<svg"))) renderer.load(resource.toUtf8());
     else renderer.load(resource);
-    const int logical = kIconPx;
-    const qreal dpr = devicePixelRatioF();
+
     QPixmap pm(static_cast<int>(logical * dpr), static_cast<int>(logical * dpr));
     pm.fill(Qt::transparent);
     {
@@ -935,7 +936,7 @@ void PlaylistDock::retintIcons() {
     // stayed dark-on-dark (or light-on-light) from that moment on.
     for (const auto& entry : iconButtons_) {
         if (!entry.first) continue;
-        entry.first->setIcon(tintedIcon(entry.second));
+        entry.first->setIcon(tintedIcon(entry.second, entry.first->iconSize().width()));
     }
     updateTransportIcons();
     updateMuteButton();
@@ -946,7 +947,7 @@ void PlaylistDock::retintIcons() {
             const bool active = entry.first->property("pldEndMode").toInt() == endCombo_->currentData().toInt();
             QString svg = entry.second;
             if (active) svg.replace(QStringLiteral("<svg "), QStringLiteral("<svg data-active=\"1\" "));
-            entry.first->setIcon(tintedIcon(svg));
+            entry.first->setIcon(tintedIcon(svg, entry.first->iconSize().width()));
         }
     }
 }
@@ -1487,8 +1488,13 @@ void PlaylistDock::buildUi() {
     opsRow->insertWidget(4, loopBtn);
     opsRow->insertWidget(5, shuffleBtn);
     opsRow->insertWidget(6, repeatBtn);
-    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn, loopBtn, shuffleBtn, repeatBtn})
-        b->setFixedSize(24, 24);
+    // Match the visible ink size of the stock refresh glyph (24-unit viewBox).
+    // Keep a uniform button pitch; compensate only for each SVG's inner padding.
+    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn, loopBtn, shuffleBtn, repeatBtn}) {
+        b->setFixedSize(kButtonPx, kButtonPx);
+        const int px = b == saveBtn ? 19 : b == openBtn || b == searchBtn ? 20 : 17;
+        b->setIconSize(QSize(px, px));
+    }
     const auto openSearch = [this, filterPanel]() {
         filterPanel->show();
         filterEdit_->setFocus(Qt::ShortcutFocusReason);
