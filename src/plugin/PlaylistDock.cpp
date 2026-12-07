@@ -808,6 +808,16 @@ void PlaylistDock::shutdown() {
     recordPlayback(true);
     if (playbackRecordTimer_) playbackRecordTimer_->stop();
     obsShutdown_ = true;
+    if (uiTimer_) uiTimer_->stop();
+    if (statusTimer_) statusTimer_->stop();
+    if (watchTimer_) watchTimer_->stop();
+    if (watcher_) {
+        const auto watched = watcher_->directories();
+        if (!watched.isEmpty()) watcher_->removePaths(watched);
+    }
+    engine_.cancelStage();
+    engine_.cancelQueuedNext();
+    stagePauseWanted_ = false;
     clearResizeHover();
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
@@ -817,8 +827,10 @@ void PlaylistDock::shutdown() {
     // backup of how the library looked at the end of the show.
     if (libraryTimer_) libraryTimer_->stop();
     commitToLibrary();
-    store_.saveLibrary(library_.entries(), library_.activeIndex());
-    store_.backupLibrary(/*force=*/true);
+    if (store_.saveLibrary(library_.entries(), library_.activeIndex()))
+        store_.backupLibrary(/*force=*/true);
+    else
+        blog(LOG_ERROR, "[obs-playlist-deck] library save failed during shutdown");
     unregisterHotkeys();
     controller_.setOnMediaEnded(nullptr);
     controller_.setOnMediaStarted(nullptr);
@@ -1679,6 +1691,7 @@ void PlaylistDock::rebuildList() {
 
     QVector<PlaylistRow> rows;
     rows.reserve(playlist_.size());
+    QHash<QString, bool> liveCache;
     for (int i = 0; i < playlist_.size(); ++i) {
         const auto& pi = playlist_.items()[i];
         PlaylistRow row;
@@ -1688,12 +1701,14 @@ void PlaylistDock::rebuildList() {
         // that is a visible freeze on every single click.
         const auto cached = existsCache_.constFind(row.path);
         row.missing = (cached != existsCache_.constEnd()) && !cached.value();
+        if (cached != existsCache_.constEnd()) liveCache.insert(row.path, cached.value());
         row.title = QString::fromStdString(pi.title);
         if (row.missing) row.title += QStringLiteral("  \u26A0 ") + T("FileNotFound");
         row.duration = listDuration(pi.durationMs);
         row.current = (i == playlist_.currentIndex());
         rows.append(row);
     }
+    existsCache_.swap(liveCache);
     model_->setRows(std::move(rows));
 
     if (currentRow >= 0 && currentRow < playlist_.size())
@@ -1918,6 +1933,7 @@ void PlaylistDock::updateNowPlaying() {
 // ---- Playback ------------------------------------------------------------
 
 void PlaylistDock::playIndex(int row) {
+    recordPlayback();
     stagePauseWanted_ = false;
     applyPlayback(engine_.play(row));
 }
@@ -1979,6 +1995,7 @@ void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
 }
 
 void PlaylistDock::captureDuration() {
+    if (obsShutdown_) return;
     if (captureRow_ < 0 || captureRow_ >= playlist_.size()) return;
     // The item must still be the one this capture was scheduled for. A fixed
     // 700 ms timer had no way to know that, so pressing Next quickly wrote the
@@ -2004,6 +2021,7 @@ void PlaylistDock::captureDuration() {
 }
 
 void PlaylistDock::onMediaStarted() {
+    if (obsShutdown_ || !controller_.isBound()) return;
     // Tells the engine the clip it handed over is really playing, which is what
     // lets it tell a real end from the outgoing clip's (see mediaEnded()).
     engine_.mediaStarted();
@@ -2136,6 +2154,7 @@ void PlaylistDock::restoreTransition() {
 }
 
 void PlaylistDock::programLayoutChanged() {
+    if (obsShutdown_) return;
     // Program or preview moved: a clip held behind "Load next (paused)" loads
     // as soon as the bound source is no longer on air.
     const auto result = engine_.programLayoutChanged();
@@ -2236,7 +2255,11 @@ void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destina
 }
 
 void PlaylistDock::startScan(const QStringList& paths, bool replacesPlaylist) {
-    if (!scanner_ || paths.isEmpty()) return;
+    if (obsShutdown_ || !scanner_) return;
+    if (paths.isEmpty()) {
+        if (replacesPlaylist) scanner_->cancelPending();
+        return;
+    }
     scanner_->submit(paths, settings_.enableProbe, replacesPlaylist);
 }
 
@@ -2249,17 +2272,20 @@ void PlaylistDock::rescanAll() {
 }
 
 void PlaylistDock::onScanResults(const QList<ScanResult>& results) {
+    if (obsShutdown_) return;
     auto items = playlist_.items();
     bool changed = false;
-    for (const auto& r : results) {
-        existsCache_.insert(r.path, r.exists);
-        if (r.durationMs < 0) continue;
-        const std::string p = r.path.toStdString();
-        for (auto& it : items)
-            if (it.path == p && it.durationMs < 0) {
-                it.durationMs = r.durationMs;
-                changed = true;
-            }
+    QHash<QString, ScanResult> byPath;
+    for (const auto& r : results) byPath.insert(r.path, r);
+    for (auto& it : items) {
+        const QString path = QString::fromStdString(it.path);
+        const auto r = byPath.constFind(path);
+        if (r == byPath.constEnd()) continue;
+        existsCache_.insert(path, r.value().exists);
+        if (r.value().durationMs >= 0 && it.durationMs < 0) {
+            it.durationMs = r.value().durationMs;
+            changed = true;
+        }
     }
     if (changed) playlist_.setItemsKeepCurrent(std::move(items));
 
@@ -2515,6 +2541,8 @@ void PlaylistDock::onClear() {
     // No confirmation dialog: an undo that actually works is better than a
     // prompt people learn to dismiss.
     recordUndo(T("Edit.Clear"));
+    recordPlayback();
+    if (scanner_) scanner_->cancelPending();
     playlist_.clear();
     engine_.playlistChanged();
     existsCache_.clear();
@@ -3021,6 +3049,7 @@ void PlaylistDock::loadLibrary() {
 void PlaylistDock::commitToLibrary() { library_.setActiveItems(playlist_.items()); }
 
 void PlaylistDock::activateLibraryEntry(int index) {
+    recordPlayback();
     library_.setActive(index);
     const auto& entry = library_.active();
     QStringList toScan;
@@ -3204,10 +3233,12 @@ void PlaylistDock::applyWatchFolder() {
 }
 
 void PlaylistDock::onWatchedFolderChanged() {
+    if (obsShutdown_) return;
     if (watchTimer_) watchTimer_->start();
 }
 
 void PlaylistDock::scanWatchFolder() {
+    if (obsShutdown_) return;
     const QString folder = QString::fromStdString(library_.active().watchFolder);
     if (folder.isEmpty()) return;
     const QStringList found = mediaFilesIn(folder, /*recursive=*/false);
@@ -3246,10 +3277,15 @@ void PlaylistDock::saveLibrarySoon() {
 }
 
 void PlaylistDock::saveLibraryNow() {
+    if (obsShutdown_) return;
     if (libraryTimer_) libraryTimer_->stop();
     commitToLibrary();
-    store_.saveLibrary(library_.entries(), library_.activeIndex());
-    store_.backupLibrary();
+    if (store_.saveLibrary(library_.entries(), library_.activeIndex()))
+        store_.backupLibrary();
+    else {
+        blog(LOG_ERROR, "[obs-playlist-deck] library save failed");
+        setStatus(T("Status.CannotWrite"), StatusKind::Error);
+    }
 }
 
 // ---- Remote control (obs-websocket vendor) -------------------------------
@@ -3397,9 +3433,9 @@ void PlaylistDock::emitPlaylistChanged(const char* reason) {
     obs_data_release(d);
 }
 
-void PlaylistDock::onNext() { applyPlayback(engine_.next()); }
+void PlaylistDock::onNext() { recordPlayback(); applyPlayback(engine_.next()); }
 
-void PlaylistDock::onPrev() { applyPlayback(engine_.prev()); }
+void PlaylistDock::onPrev() { recordPlayback(); applyPlayback(engine_.prev()); }
 
 void PlaylistDock::recordPlayback(bool force) {
     if (obsShutdown_ || !controller_.isBound() || (!controller_.isPlaying() && !controller_.isPaused())) return;
@@ -3425,7 +3461,7 @@ void PlaylistDock::recordPlayback(bool force) {
     }
 }
 void PlaylistDock::onTick() {
-    if (!seek_) return;
+    if (obsShutdown_ || !seek_) return;
     if (seekPreview_) {
         seekPreview_->validateTarget();
         if (!obsShutdown_ && settings_.chapterAutoSkip && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
@@ -3490,13 +3526,24 @@ void PlaylistDock::onSourceChanged(int) {
     // configured" placeholder, whose data is deliberately empty.
     const QString name = sourceCombo_->currentData().toString();
     if (name.isEmpty()) {
+        recordPlayback();
         controller_.unbind();
+        if (!refreshing_) {
+            settings_.source.clear();
+            saveSettings();
+        }
         setStatus(T("Status.NoSourceConfigured"), StatusKind::Warning);
         updateMuteButton();
         snapshotStatus();
         return;
     }
-    controller_.bind(name.toStdString());
+    if (!controller_.isBound() || controller_.boundName() != name.toStdString()) {
+        recordPlayback();
+        engine_.cancelStage();
+        engine_.cancelQueuedNext();
+        stagePauseWanted_ = false;
+        controller_.bind(name.toStdString());
+    }
     setStatus(T("Status.BoundTo").arg(name), StatusKind::Info);
     updateMuteButton();
     // Only a deliberate pick updates the remembered source. A programmatic
@@ -3572,6 +3619,7 @@ bool PlaylistDock::loadPlaylistFile(const QString& path) {
         items = io::parseM3u(text, baseDir);
     }
 
+    recordPlayback();
     recordUndo(T("Edit.Open"));
     QStringList toScan;
     for (const auto& it : items) toScan << QString::fromStdString(it.path);
@@ -3741,7 +3789,8 @@ void PlaylistDock::saveSettings() const {
     DeckSettings out = settings_;
     // The engine owns the mode; the struct only carries it to disk.
     out.mode = engine_.mode();
-    store_.saveSettings(out);
+    if (!store_.saveSettings(out))
+        blog(LOG_ERROR, "[obs-playlist-deck] settings save failed");
 }
 
 void PlaylistDock::loadSettings() {
@@ -3849,6 +3898,7 @@ void PlaylistDock::onOpenSettings() {
 }
 
 void PlaylistDock::onUpdateResult(const QString& body, const QString& error, bool manual) {
+    if (obsShutdown_) return;
     if (!error.isEmpty()) {
         blog(LOG_WARNING, "[obs-playlist-deck] update check failed: %s", qPrintable(error));
         if (manual) setStatus(T("Status.UpdateCheckFailed").arg(error), StatusKind::Error);
