@@ -2,6 +2,7 @@
 #pragma once
 #include <QHash>
 #include <QCursor>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QIcon>
 #include <QList>
@@ -227,8 +228,9 @@ private:
     std::vector<int> selectedRows() const;
     void setLoadedPlaylist(const QString& path);
     void setStatus(const QString& msg, StatusKind kind = StatusKind::Info);
-    QIcon tintedIcon(const QString& resource, int logical = 0, bool active = false) const;
+    QIcon tintedIcon(const QString& resource, int logical = 0, bool active = false, const QColor& customColor = QColor()) const;
     void onToggleMonitoring();
+    int lastMuteState_ = -1;
     void retintIcons();
     void applyTheme();
     void applyPlaylistBackground();
