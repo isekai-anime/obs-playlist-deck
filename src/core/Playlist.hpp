@@ -56,6 +56,8 @@ public:
     int next(bool wrap);
     int prev(bool wrap);
     void setItems(std::vector<PlaylistItem> items);
+    // Restore edit contents, not the historical playback cursor.
+    void restoreEditedItems(std::vector<PlaylistItem> items);
     // Same, but keeping the current index when it is still in range — what the
     // dock wants after a duration or title update, where the playing item has
     // not changed.
