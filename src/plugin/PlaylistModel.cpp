@@ -2,6 +2,7 @@
 #include "PlaylistModel.hpp"
 
 #include <QDataStream>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QMimeData>
 #include <algorithm>
@@ -65,7 +66,7 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
     case Qt::EditRole:
         return row.title;
     case Qt::ToolTipRole:
-        return row.path;
+        return QFileInfo(row.path).fileName();
     case ModelIndexRole:
         return index.row();
     case DurationRole:
