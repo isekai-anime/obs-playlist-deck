@@ -80,6 +80,36 @@ struct Fixture {
 
 } // namespace
 
+TEST_CASE("transport button chooses selection before resume and never reloads a matching active clip") {
+    using A = TransportPlayAction;
+    using S = TransportMediaState;
+    for (S state : {S::Other, S::Playing, S::Paused, S::Opening}) {
+        CHECK(transportPlayAction(1, 0, true, state) == A::Start);
+        CHECK(transportPlayAction(0, 0, false, state) == A::Start);
+    }
+    CHECK(transportPlayAction(0, 0, true, S::Paused) == A::Resume);
+    CHECK(transportPlayAction(0, 0, true, S::Playing) == A::Keep);
+    CHECK(transportPlayAction(0, 0, true, S::Opening) == A::Keep);
+    CHECK(transportPlayAction(0, 0, true, S::Other) == A::Start);
+    CHECK(transportPlayAction(-1, 0, true, S::Paused) == A::Resume);
+    CHECK(transportPlayAction(-1, -1, false, S::Other) == A::Nothing);
+}
+
+TEST_CASE("failed explicit switch preserves the playing row") {
+    Fixture f;
+    REQUIRE(f.engine.play(0).outcome == PlaybackOutcome::Started);
+    f.transport.acceptsFiles = false;
+    CHECK(f.engine.play(1).outcome == PlaybackOutcome::Failed);
+    CHECK(f.playlist.currentIndex() == 0);
+    f.transport.acceptsFiles = true;
+    f.transport.isBound = false;
+    CHECK(f.engine.play(2).outcome == PlaybackOutcome::NoSource);
+    CHECK(f.playlist.currentIndex() == 0);
+    f.transport.isBound = true;
+    CHECK(f.engine.play(2).outcome == PlaybackOutcome::Started);
+    CHECK(f.playlist.currentIndex() == 2);
+}
+
 TEST_CASE("play starts the requested item and makes it current") {
     Fixture f;
     const auto result = f.engine.play(1);
