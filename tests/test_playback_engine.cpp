@@ -110,6 +110,55 @@ TEST_CASE("failed explicit switch preserves the playing row") {
     CHECK(f.playlist.currentIndex() == 2);
 }
 
+TEST_CASE("manual stop suppresses late ends in every playback mode until explicit play") {
+    for (auto mode : {EndMode::PlayNext, EndMode::Loop, EndMode::Shuffle,
+                      EndMode::RepeatOne, EndMode::LoadNext, EndMode::StopAtEnd}) {
+        Fixture f;
+        f.engine.setMode(mode);
+        REQUIRE(f.engine.play(0).outcome == PlaybackOutcome::Started);
+        f.engine.stop();
+        f.engine.mediaStarted(); // an old queued start may still arrive
+        CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Nothing);
+        CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Nothing);
+        CHECK(f.transport.played.size() == 1);
+        CHECK(f.transport.stops == 1);
+        CHECK(f.playlist.currentIndex() == 0);
+        REQUIRE(f.engine.play(1).outcome == PlaybackOutcome::Started);
+        CHECK(f.engine.mediaEnded().outcome != PlaybackOutcome::Nothing);
+    }
+}
+
+TEST_CASE("manual stop cancels a staged next clip before scene changes") {
+    Fixture f;
+    f.engine.setMode(EndMode::LoadNext);
+    f.engine.play(0);
+    REQUIRE(f.engine.mediaEnded().outcome == PlaybackOutcome::StagePending);
+    f.engine.stop();
+    CHECK_FALSE(f.engine.pendingStage());
+    f.transport.onAir = false;
+    CHECK(f.engine.programLayoutChanged().outcome == PlaybackOutcome::Nothing);
+    CHECK(f.transport.staged.empty());
+}
+
+TEST_CASE("failed staging preserves the current playlist row") {
+    Fixture f;
+    f.engine.setMode(EndMode::LoadNext);
+    f.engine.play(0);
+    f.transport.onAir = false;
+    f.transport.acceptsFiles = false;
+    CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Failed);
+    CHECK(f.playlist.currentIndex() == 0);
+}
+
+TEST_CASE("resume after manual stop permits natural end again") {
+    Fixture f;
+    f.engine.play(0);
+    f.engine.stop();
+    CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Nothing);
+    f.engine.resumeAfterStop();
+    CHECK(f.engine.mediaEnded().index == 1);
+}
+
 TEST_CASE("play starts the requested item and makes it current") {
     Fixture f;
     const auto result = f.engine.play(1);
