@@ -834,14 +834,17 @@ void PlaylistDock::clearStalePluginFile() {
 // ---- Icons ---------------------------------------------------------------
 
 QIcon PlaylistDock::tintedIcon(const QString& resource) const {
-    const QColor c = palette().color(QPalette::ButtonText);
+    const QColor c = resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active"))
+        ? pld::style::accent(palette()) : palette().color(QPalette::ButtonText);
     // Rasterizing an SVG twice per button is not free, and a theme switch
     // re-tints every one of them: cache by resource and ink colour.
     const QString key = resource + QLatin1Char('|') + c.name(QColor::HexArgb);
     auto cached = iconCache_.constFind(key);
     if (cached != iconCache_.constEnd()) return cached.value();
 
-    QSvgRenderer renderer(resource);
+    QSvgRenderer renderer;
+    if (resource.startsWith(QStringLiteral("<svg"))) renderer.load(resource.toUtf8());
+    else renderer.load(resource);
     const int logical = kIconPx;
     const qreal dpr = devicePixelRatioF();
     QPixmap pm(static_cast<int>(logical * dpr), static_cast<int>(logical * dpr));
@@ -871,6 +874,16 @@ void PlaylistDock::retintIcons() {
     }
     updateTransportIcons();
     updateMuteButton();
+    if (endCombo_) {
+        // Re-render the selected mode after a theme change without changing playback.
+        for (const auto& entry : iconButtons_) {
+            if (!entry.first || !entry.first->property("pldEndMode").isValid()) continue;
+            const bool active = entry.first->property("pldEndMode").toInt() == endCombo_->currentData().toInt();
+            QString svg = entry.second;
+            if (active) svg.replace(QStringLiteral("<svg "), QStringLiteral("<svg data-active=\"1\" "));
+            entry.first->setIcon(tintedIcon(svg));
+        }
+    }
 }
 
 void PlaylistDock::applyTheme() {
@@ -1221,14 +1234,29 @@ void PlaylistDock::buildUi() {
     trRow->addWidget(upNext_);
     trRow->addStretch(1);
     trRow->addWidget(timeLabel_);
+    const auto modeButton = [this, mk, trRow](pld::EndMode mode, const char* key, const char* tip, const QString& paths) {
+        const QString svg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">") + paths + QStringLiteral("</svg>");
+        auto* button = mk(svg, T(key), T(tip));
+        button->setFixedSize(24, 24);
+        button->setProperty("pldEndMode", static_cast<int>(mode));
+        trRow->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, mode]() {
+            wsSetMode(static_cast<int>(engine_.mode() == mode ? pld::EndMode::PlayNext : mode));
+        });
+        return button;
+    };
+    modeButton(pld::EndMode::Loop, "OnEnd.Loop", "OnEndTip.Loop", QStringLiteral("<path d=\"M3 10 A9 9 0 0 1 19 6 L22 10 M22 3 V10 H15 M21 14 A9 9 0 0 1 5 18 L2 14 M2 21 V14 H9\"/>"));
+    modeButton(pld::EndMode::Shuffle, "OnEnd.Shuffle", "OnEndTip.Shuffle", QStringLiteral("<path d=\"M2 6 H5 C10 6 14 18 19 18 H22 M18 14 L22 18 L18 22 M2 18 H5 C10 18 14 6 19 6 H22 M18 2 L22 6 L18 10\"/>"));
+    modeButton(pld::EndMode::RepeatOne, "OnEnd.RepeatOne", "OnEndTip.RepeatOne", QStringLiteral("<path d=\"M4 10 V5 H20 L16 1 M20 5 L16 9 M20 14 V19 H4 L8 15 M4 19 L8 23 M11 10 L13 8 V15\"/>"));
     cardCol->addLayout(trRow);
 
     // ---- Filter -----------------------------------------------------------
     auto* filterPanel = new QWidget(root);
     auto* filterRow = new QHBoxLayout(filterPanel);
     filterRow->setContentsMargins(0, 0, 0, 0);
-    filterRow->setSpacing(4);
+    filterRow->setSpacing(1);
     filterEdit_ = new QLineEdit();
+    filterEdit_->setObjectName("pldSearchEdit");
     filterEdit_->setClearButtonEnabled(true);
     filterEdit_->setPlaceholderText(T("Filter.Placeholder"));
     filterEdit_->setAccessibleName(T("Filter.Placeholder"));
@@ -1241,8 +1269,10 @@ void PlaylistDock::buildUi() {
     filterRow->addWidget(filterCount_);
     auto* searchPrev = mk(":/icons/chevron-up.svg", T("Btn.Prev"), T("Btn.Prev"));
     auto* searchNext = mk(":/icons/chevron-down.svg", T("Btn.Next"), T("Btn.Next"));
-    filterRow->addWidget(searchPrev);
-    filterRow->addWidget(searchNext);
+    searchPrev->setFixedSize(24, 24);
+    searchNext->setFixedSize(24, 24);
+    filterRow->addWidget(searchPrev, 0, Qt::AlignVCenter);
+    filterRow->addWidget(searchNext, 0, Qt::AlignVCenter);
     connect(searchPrev, &QPushButton::clicked, root, [this]() { moveSearch(-1); });
     connect(searchNext, &QPushButton::clicked, root, [this]() { moveSearch(1); });
     auto* searchForward = new QShortcut(QKeySequence(Qt::Key_Return), filterPanel);
@@ -1262,6 +1292,7 @@ void PlaylistDock::buildUi() {
     QFont listFont(settings_.playlistFont, settings_.playlistFontSize);
     listFont.setWeight(QFont::Normal);
     list_->setFont(listFont);
+    filterEdit_->setFont(listFont);
     list_->setItemDelegate(new ItemDelegate(listFont, list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -1282,8 +1313,8 @@ void PlaylistDock::buildUi() {
     auto* clrBtn = mk(":/icons/trash.svg", T("Btn.Clear"), T("Tip.Clear"));
     undoBtn_ = mk(":/icons/undo.svg", T("Btn.Undo"), T("Tip.Undo"));
     for (auto* b : {addBtn, rmBtn, upBtn, downBtn, renameBtn, clrBtn, undoBtn_}) {
-        b->setFixedSize(24, 24);
-        opsRow->addWidget(b);
+        b->setParent(root);
+        b->hide();
     }
     opsRow->addStretch(1);
     // Shortens before it widens the dock: the buttons beside it are the part
@@ -1298,19 +1329,15 @@ void PlaylistDock::buildUi() {
 
     selectedTotalsLabel_ = selectedTotals;
     opsRow->addWidget(selectedTotalsLabel_);
-    opsRow->addSpacing(4);
+    opsRow->addSpacing(20);
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
             selectedTotals, [this]() { updateSelectedTotals(); });
 
     // ---- End-of-clip mode and playlist files, one row ---------------------
-    auto* endRow = new QHBoxLayout();
-    endRow->setContentsMargins(5, 0, 0, 0);
-    endRow->setSpacing(1);
-    endRow->addWidget(inlineLabel(T("OnEnd.Label")));
-    endRow->addSpacing(4);
-    endCombo_ = new QComboBox();
+    endCombo_ = new QComboBox(root);
+    endCombo_->hide();
     endCombo_->setAccessibleName(T("OnEnd.Label"));
     // The mapping is the table, not the row order: inserting a mode in the
     // middle of the menu used to silently reassign every mode after it.
@@ -1330,9 +1357,8 @@ void PlaylistDock::buildUi() {
     endCombo_->view()->setTextElideMode(Qt::ElideNone);
     auto* saveBtn = mk(":/icons/save.svg", T("Btn.Save"), T("Tip.Save"));
     auto* openBtn = mk(":/icons/folder-open.svg", T("Btn.Open"), T("Tip.Open"));
-    endRow->addWidget(endCombo_);
-    endRow->addWidget(saveBtn);
-    endRow->addWidget(openBtn);
+    opsRow->insertWidget(0, saveBtn);
+    opsRow->insertWidget(1, openBtn);
 
     auto* loaded = new ElidedLabel(T("NoPlaylist"));
     loaded->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -1375,9 +1401,9 @@ void PlaylistDock::buildUi() {
     auto* settingsBtn = mk(":/icons/settings.svg", T("Btn.Settings"), T("Tip.Settings"));
     versionLabel_->setParent(root);
     versionLabel_->hide();
-    endRow->addWidget(settingsBtn);
+    opsRow->insertWidget(2, settingsBtn);
     auto* searchBtn = mk(":/icons/search.svg", T("Filter.Placeholder"), T("Filter.Placeholder"));
-    endRow->addWidget(searchBtn);
+    opsRow->insertWidget(3, searchBtn);
     for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn})
         b->setFixedSize(24, 24);
     const auto openSearch = [this, filterPanel]() {
@@ -1400,10 +1426,8 @@ void PlaylistDock::buildUi() {
     connect(closeSearchShortcut, &QShortcut::activated, root, closeSearch);
     loadedLabel_->setParent(root);
     loadedLabel_->hide();
-    endRow->addWidget(status_, 1);
-    endRow->addWidget(updateLink_);
-    endRow->addStretch(1);
-    col->addLayout(endRow);
+    opsRow->insertWidget(4, status_, 1);
+    opsRow->insertWidget(5, updateLink_);
 
 
     // buildUi() runs again on a language change, so swap the previous contents
@@ -1464,6 +1488,7 @@ void PlaylistDock::buildUi() {
             &PlaylistDock::onPlaylistSelected);
     connect(endCombo_, &QComboBox::currentIndexChanged, this, [this](int) {
         engine_.setMode(pld::endModeFromInt(endCombo_->currentData().toInt()));
+        retintIcons();
         saveSettings();
         updateNowPlaying();
         snapshotStatus();
@@ -1482,6 +1507,7 @@ void PlaylistDock::buildUi() {
     findShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(findShortcut, &QShortcut::activated, root, toggleSearch);
 
+    retintIcons();
     lastTransportState_ = -1; // the button is new; whatever it showed is gone
     updatePlaylistCombo();
     rebuildList();
@@ -2381,15 +2407,13 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         mime->setText(paths.join(QLatin1Char('\n')));
         QGuiApplication::clipboard()->setMimeData(mime);
     })->setEnabled(idx >= 0 || !selectedRows().empty());
-    auto* paste = add(QString(), T("Menu.PasteItems"), [this, idx, clipboardType]() {
+    auto* paste = add(QString(), T("Menu.PasteItems"), [this, clipboardType]() {
         const auto* mime = QGuiApplication::clipboard()->mimeData();
         if (!mime || !mime->hasFormat(clipboardType)) return;
         const QByteArray payload = mime->data(clipboardType);
         if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
         const auto doc = QJsonDocument::fromJson(payload);
         if (!doc.isArray() || doc.array().size() > 10000) return;
-        std::set<std::string> known;
-        for (const auto& item : playlist_.items()) known.insert(item.path);
         std::vector<PlaylistItem> accepted;
         QStringList scan;
         for (const auto& value : doc.array()) {
@@ -2401,8 +2425,6 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                 path.contains(QChar(0)) || !QFileInfo(path).isAbsolute()) continue;
             const auto p = path.toStdString();
             if (!mediapath::isMediaFile(p)) continue;
-            if (settings_.preventDuplicateAdds && known.count(p)) continue;
-            known.insert(p);
             bool ok = false;
             auto duration = obj.value("durationMs").toString().toLongLong(&ok);
             if (!ok || duration < -1 || duration > 31536000000LL) duration = -1;
@@ -2411,7 +2433,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         }
         if (accepted.empty()) return;
         recordUndo(T("Edit.Add"));
-        const int first = idx >= 0 ? qMin(idx + 1, playlist_.size()) : playlist_.size();
+        const int first = playlist_.size();
         int at = first;
         for (const auto& item : accepted) playlist_.insert(at++, item);
         engine_.playlistChanged();
@@ -2622,6 +2644,8 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         nextAction->setEnabled(playlist_.currentIndex() >= 0 && idx != playlist_.currentIndex() &&
                                (controller_.isPlaying() || controller_.isPaused()));
         auto* moveMenu = menu.addMenu(T("Menu.MoveItems"));
+        connect(moveMenu->addAction(T("Btn.Up")), &QAction::triggered, this, &PlaylistDock::onUp);
+        connect(moveMenu->addAction(T("Btn.Down")), &QAction::triggered, this, &PlaylistDock::onDown);
         connect(moveMenu->addAction(T("Menu.MoveFirst")), &QAction::triggered, this, [moveItems]() { moveItems(0); });
         connect(moveMenu->addAction(T("Menu.MoveLast")), &QAction::triggered, this, [moveItems]() { moveItems(1); });
         auto* below = moveMenu->addAction(T("Menu.MoveBelowCurrent"));
@@ -2688,6 +2712,14 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
     menu.addSeparator();
+    auto* modeMenu = menu.addMenu(T("OnEnd.Label"));
+    for (const auto& m : pld::kEndModes) {
+        auto* action = modeMenu->addAction(T(m.key));
+        action->setCheckable(true);
+        action->setChecked(engine_.mode() == m.mode);
+        action->setToolTip(T(m.tipKey));
+        connect(action, &QAction::triggered, this, [this, mode = m.mode]() { wsSetMode(static_cast<int>(mode)); });
+    }
     add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
@@ -3542,6 +3574,7 @@ void PlaylistDock::onOpenSettings() {
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
         static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
         list_->setFont(f);
+        if (filterEdit_) filterEdit_->setFont(f);
         list_->doItemsLayout();
         list_->viewport()->update();
     };
