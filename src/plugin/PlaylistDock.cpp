@@ -1118,36 +1118,38 @@ void PlaylistDock::buildUi() {
     // stingers. The picker is one row; everything else about a playlist lives
     // behind its menu, so a narrow dock does not grow a panel for it.
     auto* libRow = new QHBoxLayout();
-    libRow->setContentsMargins(5, 0, 0, 0);
+    libRow->setContentsMargins(4, 3, 4, 0);
     libRow->setSpacing(5);
-    libRow->addWidget(inlineLabel(T("Section.Playlists")));
+    libRow->addWidget(inlineLabel(T("Section.Playlists")), 0, Qt::AlignVCenter);
     playlistCombo_ = new QComboBox();
     playlistCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     keepComboNarrow(playlistCombo_);
-    playlistCombo_->setMinimumHeight(kButtonPx);
+    playlistCombo_->setObjectName("pldPlaylistPicker");
+    playlistCombo_->setFixedHeight(kButtonPx);
     playlistCombo_->setAccessibleName(T("Section.Playlists"));
     auto* libMenuBtn = mk(":/icons/library.svg", T("Btn.PlaylistMenu"), T("Tip.PlaylistMenu"));
-    libRow->addWidget(playlistCombo_, 1);
-    libRow->addWidget(libMenuBtn);
+    libRow->addWidget(playlistCombo_, 1, Qt::AlignVCenter);
+    libRow->addWidget(libMenuBtn, 0, Qt::AlignVCenter);
 
 
     // ---- Media source (one row: inline label + picker + rescan) -----------
     auto* srcRow = libRow;
-    srcRow->addWidget(inlineLabel(T("Section.MediaSource")));
+    srcRow->addWidget(inlineLabel(T("Section.MediaSource")), 0, Qt::AlignVCenter);
     sourceCombo_ = new QComboBox();
     sourceCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     keepComboNarrow(sourceCombo_);
-    sourceCombo_->setMinimumHeight(kButtonPx);
+    sourceCombo_->setObjectName("pldSourcePicker");
+    sourceCombo_->setFixedHeight(kButtonPx);
     sourceCombo_->setAccessibleName(T("Section.MediaSource"));
     auto* refreshBtn = mk(":/icons/refresh.svg", T("Btn.Refresh"), T("Tip.Refresh"));
     libRow->setStretchFactor(playlistCombo_, 1);
-    srcRow->addWidget(sourceCombo_, 1);
+    srcRow->addWidget(sourceCombo_, 1, Qt::AlignVCenter);
     for (auto* combo : {playlistCombo_, sourceCombo_}) {
         combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         combo->setMinimumWidth(64);
         combo->view()->setTextElideMode(Qt::ElideNone);
     }
-    srcRow->addWidget(refreshBtn);
+    srcRow->addWidget(refreshBtn, 0, Qt::AlignVCenter);
     col->addLayout(srcRow);
 
     // ---- Now playing card -------------------------------------------------
@@ -1279,7 +1281,7 @@ void PlaylistDock::buildUi() {
     // ---- Filter -----------------------------------------------------------
     auto* filterPanel = new QWidget(root);
     auto* filterRow = new QHBoxLayout(filterPanel);
-    filterRow->setContentsMargins(0, 0, 0, 0);
+    filterRow->setContentsMargins(4, 0, 4, 0);
     filterRow->setSpacing(1);
     filterEdit_ = new QLineEdit();
     filterEdit_->setObjectName("pldSearchEdit");
@@ -1291,12 +1293,13 @@ void PlaylistDock::buildUi() {
     filterEdit_->addAction(tintedIcon(":/icons/search.svg"), QLineEdit::LeadingPosition);
     filterCount_ = new QLabel();
     filterCount_->setAccessibleName(T("Filter.Matches.Name"));
-    filterRow->addWidget(filterEdit_, 1);
-    filterRow->addWidget(filterCount_);
+    filterEdit_->setFixedHeight(kButtonPx);
+    filterRow->addWidget(filterEdit_, 1, Qt::AlignVCenter);
+    filterRow->addWidget(filterCount_, 0, Qt::AlignVCenter);
     auto* searchPrev = mk(":/icons/chevron-up.svg", T("Btn.Prev"), T("Btn.Prev"));
     auto* searchNext = mk(":/icons/chevron-down.svg", T("Btn.Next"), T("Btn.Next"));
-    searchPrev->setFixedSize(24, 24);
-    searchNext->setFixedSize(24, 24);
+    searchPrev->setFixedSize(kButtonPx, kButtonPx);
+    searchNext->setFixedSize(kButtonPx, kButtonPx);
     filterRow->addWidget(searchPrev, 0, Qt::AlignVCenter);
     filterRow->addWidget(searchNext, 0, Qt::AlignVCenter);
     connect(searchPrev, &QPushButton::clicked, root, [this]() { moveSearch(-1); });
@@ -1319,6 +1322,7 @@ void PlaylistDock::buildUi() {
     listFont.setWeight(QFont::Normal);
     list_->setFont(listFont);
     filterEdit_->setFont(listFont);
+    filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
     list_->setItemDelegate(new ItemDelegate(listFont, list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -3603,7 +3607,10 @@ void PlaylistDock::onOpenSettings() {
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
         static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
         list_->setFont(f);
-        if (filterEdit_) filterEdit_->setFont(f);
+        if (filterEdit_) {
+            filterEdit_->setFont(f);
+            filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
+        }
         list_->doItemsLayout();
         list_->viewport()->update();
     };
