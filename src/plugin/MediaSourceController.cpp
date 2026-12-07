@@ -269,6 +269,14 @@ void MediaSourceController::setMuted(bool muted) {
 
 void MediaSourceController::toggleMute() { setMuted(!isMuted()); }
 
+bool MediaSourceController::monitoringEnabled() const {
+    return source_ && obs_source_get_monitoring_enabled(source_);
+}
+
+void MediaSourceController::setMonitoringEnabled(bool enabled) {
+    if (source_) obs_source_set_monitoring_enabled(source_, enabled);
+}
+
 bool MediaSourceController::seekMs(long long ms) {
     if (!source_ || ms < 0) return false;
     obs_source_media_set_time(source_, static_cast<int64_t>(ms));
