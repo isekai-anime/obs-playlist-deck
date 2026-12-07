@@ -37,6 +37,12 @@ public:
     virtual bool showingUnfinishedClip() const { return false; }
 };
 
+// Transport play button: selection is authoritative over the loaded item.
+enum class TransportPlayAction { Nothing, Start, Resume, Keep };
+enum class TransportMediaState { Other, Playing, Paused, Opening };
+TransportPlayAction transportPlayAction(int selected, int current, bool loadedMatches,
+                                       TransportMediaState state);
+
 enum class PlaybackOutcome {
     Nothing,      // the request had nothing to do
     Started,      // `index` is playing
