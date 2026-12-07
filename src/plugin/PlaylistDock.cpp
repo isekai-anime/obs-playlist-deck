@@ -1574,7 +1574,27 @@ void PlaylistDock::buildUi() {
     connect(renameBtn, &QPushButton::clicked, this, &PlaylistDock::onRename);
     connect(clrBtn, &QPushButton::clicked, this, &PlaylistDock::onClear);
     connect(undoBtn_, &QPushButton::clicked, this, &PlaylistDock::onUndo);
-    connect(playSelBtn, &QPushButton::clicked, this, &PlaylistDock::onPlaySelected);
+    connect(playSelBtn, &QPushButton::clicked, this, [this]() {
+        if (obsShutdown_ || !list_) return;
+        const QModelIndex selected = list_->currentIndex();
+        const auto* current = playlist_.current();
+        // Resume only the actual loaded playlist item. A different selection
+        // still starts its own file; explicit list playback is unchanged.
+        if (current && (!selected.isValid() || selected.row() == playlist_.currentIndex()) &&
+            controller_.isBound()) {
+            const QString loaded = QString::fromStdString(controller_.currentFile());
+            if (!loaded.isEmpty() &&
+                QDir::cleanPath(loaded).compare(QDir::cleanPath(QString::fromStdString(current->path)),
+                                                Qt::CaseInsensitive) == 0) {
+                if (controller_.isPaused()) {
+                    onTogglePlayPause();
+                    return;
+                }
+                if (controller_.isPlaying()) return;
+            }
+        }
+        onPlaySelected();
+    });
     connect(prevBtn, &QPushButton::clicked, this, &PlaylistDock::onPrev);
     connect(playPauseBtn_, &QPushButton::clicked, this, &PlaylistDock::onTogglePlayPause);
     connect(stopBtn, &QPushButton::clicked, this, &PlaylistDock::onStop);
