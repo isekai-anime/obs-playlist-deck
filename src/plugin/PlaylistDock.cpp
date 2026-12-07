@@ -657,10 +657,12 @@ void PlaylistDock::setupFloatingAppearance() {
     if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
         // Set before OBS restores its saved floating state / creates the native window.
         dock->setAttribute(Qt::WA_TranslucentBackground, true);
-        dock->installEventFilter(this);
+        qApp->installEventFilter(this);
+        dock->setMouseTracking(true);
         const QPointer<QWidget> original(dock->titleBarWidget());
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
+        bar->setMouseTracking(true);
         bar->setObjectName("pldFloatingTitle");
         bar->setFixedHeight(24);
         bar->setAttribute(Qt::WA_StyledBackground);
@@ -903,6 +905,29 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // Client-edge cursor only for this floating dock. No polling and no global cursor override.
+    if (!obsShutdown_ && (event->type() == QEvent::MouseMove || event->type() == QEvent::Leave ||
+                         event->type() == QEvent::Enter)) {
+        auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+        auto* widget = qobject_cast<QWidget*>(watched);
+        if (dock && widget && dock->isFloating() && dock->isWindow() &&
+            (widget == dock || dock->isAncestorOf(widget)) &&
+            !(QApplication::mouseButtons() & Qt::LeftButton)) {
+            const QPoint p = dock->mapFromGlobal(QCursor::pos());
+            const QRect r = dock->rect();
+            const bool l = p.x() < 5, rr = p.x() >= r.width()-5;
+            const bool t = p.y() < 5, b = p.y() >= r.height()-5;
+            Qt::CursorShape shape = Qt::ArrowCursor;
+            if (r.contains(p)) {
+                if ((l && t) || (rr && b)) shape = Qt::SizeFDiagCursor;
+                else if ((rr && t) || (l && b)) shape = Qt::SizeBDiagCursor;
+                else if (l || rr) shape = Qt::SizeHorCursor;
+                else if (t || b) shape = Qt::SizeVerCursor;
+            }
+            if (shape != Qt::ArrowCursor) dock->setCursor(shape);
+            else if (dock->testAttribute(Qt::WA_SetCursor)) dock->unsetCursor();
+        }
+    }
     // No background enumeration: only react to interactive floating-dock geometry.
     if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
         (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
@@ -1131,11 +1156,11 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(0, 2, 6, 2);
-    cardCol->setSpacing(1);
+    cardCol->setContentsMargins(4, 4, 4, 4);
+    cardCol->setSpacing(2);
 
     auto* titleRow = new QHBoxLayout();
-    titleRow->setContentsMargins(4, 0, 0, 0);
+    titleRow->setContentsMargins(0, 0, 0, 0);
     titleRow->setSpacing(0);
     auto* nowTitle = new NowPlayingLabel();
     nowTitle_ = nowTitle;
@@ -1184,7 +1209,7 @@ void PlaylistDock::buildUi() {
     seekPreview_->setChapterSkipWords(settings_.chapterSkipWords, settings_.chapterPartialMatch);
     seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     auto* seekRow = new QHBoxLayout();
-    seekRow->setContentsMargins(4, 0, 0, 0);
+    seekRow->setContentsMargins(0, 0, 0, 0);
     seekRow->setSpacing(0);
     seekRow->addWidget(seek_);
     cardCol->addLayout(seekRow);
@@ -1201,6 +1226,7 @@ void PlaylistDock::buildUi() {
     upNext_ = upNext;
 
     auto* trRow = new QHBoxLayout();
+    trRow->setContentsMargins(0, 0, 0, 0);
     trRow->setSpacing(1);
     auto* prevBtn = mk(":/icons/skip-back.svg", T("Btn.Prev"), T("Tip.Prev"));
     playPauseBtn_ = mk(":/icons/pause.svg", T("Btn.Pause"), T("Tip.Pause"));
@@ -1443,6 +1469,7 @@ void PlaylistDock::buildUi() {
         content_->deleteLater();
     }
     outer->addWidget(root);
+    root->setMouseTracking(true);
     content_ = root;
     root->setStyleSheet(pld::style::sheet(palette()));
     applyPlaylistBackground();
@@ -1702,6 +1729,8 @@ void PlaylistDock::updateNowPlayingTitle() {
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
     const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
     if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
+    nowState_->setVisible(playing || paused);
+    nowTitle_->setVisible(playing || paused);
     const QString path = playing || paused ? QString::fromStdString(it->path) : QString();
     static_cast<NowPlayingLabel*>(nowTitle_)->setDisplay(QFileInfo(path).fileName(), path, playing);
 }
