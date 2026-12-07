@@ -2160,10 +2160,14 @@ void PlaylistDock::recordUndo(const QString& label) {
     if (undoBtn_) undoBtn_->setEnabled(true);
 }
 
-void PlaylistDock::applyHistoryState(std::vector<pld::PlaylistItem> items, int current,
+void PlaylistDock::applyHistoryState(std::vector<pld::PlaylistItem> items, int /*historicalCurrent*/,
                                      const char* reason) {
-    playlist_.setItems(std::move(items));
-    playlist_.setCurrent(current);
+    const bool hadCurrent = playlist_.current() != nullptr;
+    playlist_.restoreEditedItems(std::move(items));
+    if (hadCurrent && !playlist_.current()) {
+        stagePauseWanted_ = false;
+        engine_.stop();
+    }
     engine_.playlistChanged();
     rebuildList();
     updateNowPlaying();
@@ -3021,9 +3025,11 @@ void PlaylistDock::activateLibraryEntry(int index) {
     const auto& entry = library_.active();
     QStringList toScan;
     for (const auto& it : entry.items) toScan << QString::fromStdString(it.path);
+    engine_.cancelStage();
+    engine_.cancelQueuedNext();
+    stagePauseWanted_ = false;
     playlist_.setItems(entry.items);
     engine_.playlistChanged();
-    engine_.cancelQueuedNext();
     history_.clear(); // undo does not reach across playlists
     existsCache_.clear();
     lastScheduleFiredMs_ = -1;
@@ -3569,6 +3575,9 @@ bool PlaylistDock::loadPlaylistFile(const QString& path) {
     recordUndo(T("Edit.Open"));
     QStringList toScan;
     for (const auto& it : items) toScan << QString::fromStdString(it.path);
+    engine_.cancelStage();
+    engine_.cancelQueuedNext();
+    stagePauseWanted_ = false;
     playlist_.setItems(std::move(items));
     engine_.playlistChanged();
     existsCache_.clear();
