@@ -1257,7 +1257,6 @@ void PlaylistDock::buildUi() {
     auto* nextBtn = mk(":/icons/skip-forward.svg", T("Btn.Next"), T("Tip.Next"));
     muteBtn_ = mk(":/icons/volume.svg", T("Btn.Mute"), T("Tip.Mute"));
     muteBtn_->setCheckable(true);
-    auto* panicBtn = mk(":/icons/panic.svg", T("Btn.Panic"), T("Tip.Panic"));
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
     for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_}) {
         b->setFixedSize(24, 24);
@@ -1271,9 +1270,6 @@ void PlaylistDock::buildUi() {
     volume_->setAccessibleName(T("Btn.Mute") + QStringLiteral(" / Volume"));
     volume_->setEnabled(false);
     trRow->addWidget(volume_);
-    trRow->addSpacing(1);
-    panicBtn->setFixedSize(24, 24);
-    trRow->addWidget(panicBtn);
     connect(volume_, &QSlider::valueChanged, this, [this](int value) {
         if (controller_.isBound()) controller_.setVolume(value / 100.0f);
         volume_->setToolTip(QString::number(value) + QStringLiteral("%"));
@@ -1516,7 +1512,6 @@ void PlaylistDock::buildUi() {
     connect(stopBtn, &QPushButton::clicked, this, &PlaylistDock::onStop);
     connect(nextBtn, &QPushButton::clicked, this, &PlaylistDock::onNext);
     connect(muteBtn_, &QPushButton::clicked, this, &PlaylistDock::onToggleMute);
-    connect(panicBtn, &QPushButton::clicked, this, &PlaylistDock::onPanic);
     connect(saveBtn, &QPushButton::clicked, this, &PlaylistDock::onSavePlaylist);
     connect(openBtn, &QPushButton::clicked, this, &PlaylistDock::onOpenPlaylist);
 
@@ -2775,6 +2770,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         action->setToolTip(T(m.tipKey));
         connect(action, &QAction::triggered, this, [this, mode = m.mode]() { wsSetMode(static_cast<int>(mode)); });
     }
+    add(":/icons/panic.svg", T("Btn.Panic"), &PlaylistDock::onPanic);
     add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
