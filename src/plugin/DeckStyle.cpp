@@ -12,11 +12,8 @@ QString sheet(const QPalette& pal) {
     const QString pressed = isDark(pal) ? QStringLiteral("rgba(255,255,255,0.14)")
                                         : QStringLiteral("rgba(0,0,0,0.10)");
 
-    // Focus is drawn with an accent outline rather than the platform's dotted
-    // rectangle: the buttons are keyboard-reachable now (they used to be
-    // Qt::NoFocus, which quietly made the whole dock mouse-only while it
-    // advertised accessible names), and the ring has to be visible on a dark
-    // theme without shouting at a mouse user.
+    // Consistent neutral hover/press states; persistent state is shown by glyph color.
+    // Keep keyboard navigation, but do not retain an accent outline after clicking.
     return QStringLiteral(R"(
 #pldRoot QPushButton[pldIcon="true"] {
     border: 1px solid transparent;
@@ -26,9 +23,7 @@ QString sheet(const QPalette& pal) {
 }
 #pldRoot QPushButton[pldIcon="true"]:hover { background: %3; }
 #pldRoot QPushButton[pldIcon="true"]:pressed { background: %4; }
-#pldRoot QPushButton[pldIcon="true"]:checked { background: %4; }
-#pldRoot QPushButton#pldPauseToggle:checked { background: %1; border: 1px solid %1; }
-#pldRoot QPushButton[pldIcon="true"]:focus { border: 1px solid %1; }
+#pldRoot QPushButton[pldIcon="true"]:focus { border: 1px solid transparent; outline: none; }
 #pldRoot QPushButton[pldIcon="true"]:disabled { color: palette(mid); }
 
 #pldCard {
@@ -79,7 +74,7 @@ QString sheet(const QPalette& pal) {
     border-radius: %5px;
     padding: 3px 6px;
 }
-#pldRoot QLineEdit:focus { border: 1px solid %1; }
+#pldRoot QLineEdit:focus { border: 1px solid %6; outline: none; }
 #pldRoot QLineEdit#pldSearchEdit:focus { border: 1px solid %6; outline: none; }
 
 #pldRoot QComboBox {
@@ -87,7 +82,7 @@ QString sheet(const QPalette& pal) {
     border-radius: %5px;
     padding: 2px 6px;
 }
-#pldRoot QComboBox:focus { border: 1px solid %1; }
+#pldRoot QComboBox:focus { border: 1px solid %6; outline: none; }
 
 #pldRoot QComboBox#pldPlaylistPicker,
 #pldRoot QComboBox#pldSourcePicker,
