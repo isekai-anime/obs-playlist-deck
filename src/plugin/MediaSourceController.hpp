@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <functional>
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <obs.h>
@@ -38,6 +40,7 @@ public:
     bool isBound() const { return source_ != nullptr; }
     std::string boundName() const { return boundName_; }
     pld::SourceKind kind() const { return kind_; }
+    uint64_t bindingGeneration() const { return bindingGeneration_.load(); }
 
     // pld::IMediaTransport.
     bool bound() const override { return isBound(); }
@@ -100,6 +103,7 @@ private:
     // Writes the path into whichever setting the bound source actually reads.
     bool writeFile(const std::string& path);
 
+    std::atomic<uint64_t> bindingGeneration_{0};
     obs_source_t* source_ = nullptr; // strong ref while bound
     std::string boundName_;
     pld::SourceKind kind_ = pld::SourceKind::Unsupported;
