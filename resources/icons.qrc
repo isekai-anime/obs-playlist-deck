@@ -19,11 +19,9 @@
     <file>icons/refresh.svg</file>
     <file>icons/settings.svg</file>
     <file>icons/search.svg</file>
-    <file>icons/music.svg</file>
     <file>icons/undo.svg</file>
     <file>icons/volume.svg</file>
     <file>icons/volume-x.svg</file>
-    <file>icons/panic.svg</file>
     <file>icons/library.svg</file>
   </qresource>
 </RCC>
