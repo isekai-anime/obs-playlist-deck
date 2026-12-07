@@ -75,20 +75,24 @@ PlaybackResult PlaybackEngine::startAt(int index) {
         return {PlaybackOutcome::Failed, index};
     }
     playlist_.setCurrent(index);
+    manuallyStopped_ = false;
     return {PlaybackOutcome::Started, index};
 }
 
 PlaybackResult PlaybackEngine::stageAt(int index) {
-    if (!playlist_.setCurrent(index)) return {};
-    const PlaylistItem* item = playlist_.current();
-    if (!item) return {};
+    if (index < 0 || index >= playlist_.size()) return {};
     if (!transport_.bound()) return {PlaybackOutcome::NoSource, index};
+    const bool previousAwaiting = awaitingStart_;
+    const long long previousHandover = handoverMs_;
     awaitingStart_ = true;
     handoverMs_ = now();
-    if (!transport_.stageFile(item->path)) {
-        awaitingStart_ = false;
+    if (!transport_.stageFile(playlist_.items()[index].path)) {
+        awaitingStart_ = previousAwaiting;
+        handoverMs_ = previousHandover;
         return {PlaybackOutcome::Failed, index};
     }
+    playlist_.setCurrent(index);
+    manuallyStopped_ = false;
     return {PlaybackOutcome::Staged, index};
 }
 
@@ -128,7 +132,17 @@ PlaybackResult PlaybackEngine::prev() {
     return play(decision.index);
 }
 
+void PlaybackEngine::stop() {
+    // Arm before calling the transport: it can emit a stop/end notification.
+    manuallyStopped_ = true;
+    awaitingStart_ = false;
+    cancelQueuedNext();
+    cancelStage();
+    transport_.stop();
+}
+
 PlaybackResult PlaybackEngine::mediaEnded() {
+    if (manuallyStopped_) return {};
     // Regression, 1.3.1: with "Load next (paused)", one clip ending advanced the
     // playlist by two. Handing the source a new file - obs_source_update plus a
     // restart, and for a staged clip a pause on top - makes it report that the
