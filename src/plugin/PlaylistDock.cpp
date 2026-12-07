@@ -2798,7 +2798,6 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         action->setToolTip(T(m.tipKey));
         connect(action, &QAction::triggered, this, [this, mode = m.mode]() { wsSetMode(static_cast<int>(mode)); });
     }
-    add(":/icons/panic.svg", T("Btn.Panic"), &PlaylistDock::onPanic);
     add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
@@ -2832,13 +2831,22 @@ void PlaylistDock::onToggleMute() {
         updateMuteButton();
         return;
     }
-    controller_.toggleMute();
-    // The button is not updated here: OBS raises the source's "mute" signal and
-    // onMuteChanged() draws the result, so a change made in the audio mixer and
-    // one made here end up on screen by the same path.
+    const bool requested = !controller_.isMuted();
+    controller_.setMuted(requested);
+    const bool actual = controller_.isMuted();
+    updateMuteButton();
+    snapshotStatus();
+    blog(actual == requested ? LOG_INFO : LOG_WARNING,
+         "[obs-playlist-deck] mute source='%s' requested=%d actual=%d",
+         controller_.boundName().c_str(), int(requested), int(actual));
+    if (actual != requested)
+        setStatus(T("Status.MuteFailed"), StatusKind::Error);
 }
 
 void PlaylistDock::onMuteChanged(bool muted) {
+    if (obsShutdown_ || !controller_.isBound()) return;
+    // A queued notification can belong to a previous source or toggle.
+    if (muted != controller_.isMuted()) { updateMuteButton(); return; }
     updateMuteButton();
     setStatus(muted ? T("Status.Muted") : T("Status.Unmuted"), StatusKind::Info);
     obs_data_t* d = obs_data_create();
