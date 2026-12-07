@@ -105,6 +105,7 @@ void MediaSourceController::unbind() {
         obs_source_release(source_);
         source_ = nullptr;
     }
+    ++bindingGeneration_; // invalidate callbacks queued before disconnect completed
     boundName_.clear();
     kind_ = SourceKind::Unsupported;
 }
