@@ -24,6 +24,9 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QClipboard>
+#include <QMimeData>
+#include <QJsonArray>
+#include <QStorageInfo>
 #include <QGuiApplication>
 #include <QApplication>
 #include <QScreen>
@@ -2349,6 +2352,85 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         return action;
     };
 
+    // Clipboard contains playlist entries, not file contents. Use a bounded
+    // private MIME payload to preserve title and duration across Deck instances.
+    const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
+    add(QString(), T("Menu.CopyItems"), [this, idx, clipboardType]() {
+        auto rows = selectedRows();
+        if (idx >= 0 && !std::binary_search(rows.begin(), rows.end(), idx)) rows = {idx};
+        if (rows.empty() || rows.size() > 10000) return;
+        QJsonArray entries;
+        QStringList paths;
+        for (int row : rows) {
+            if (row < 0 || row >= playlist_.size()) continue;
+            const auto& item = playlist_.items()[row];
+            const auto path = QString::fromStdString(item.path);
+            const auto title = QString::fromStdString(item.title);
+            if (path.size() > 4096 || title.size() > 4096) return;
+            QJsonObject entry;
+            entry["path"] = path;
+            entry["title"] = title;
+            entry["durationMs"] = QString::number(item.durationMs);
+            entries.append(entry);
+            paths << QDir::toNativeSeparators(path);
+        }
+        const QByteArray payload = QJsonDocument(entries).toJson(QJsonDocument::Compact);
+        if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
+        auto* mime = new QMimeData;
+        mime->setData(clipboardType, payload);
+        mime->setText(paths.join(QLatin1Char('\n')));
+        QGuiApplication::clipboard()->setMimeData(mime);
+    })->setEnabled(idx >= 0 || !selectedRows().empty());
+    auto* paste = add(QString(), T("Menu.PasteItems"), [this, idx, clipboardType]() {
+        const auto* mime = QGuiApplication::clipboard()->mimeData();
+        if (!mime || !mime->hasFormat(clipboardType)) return;
+        const QByteArray payload = mime->data(clipboardType);
+        if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
+        const auto doc = QJsonDocument::fromJson(payload);
+        if (!doc.isArray() || doc.array().size() > 10000) return;
+        std::set<std::string> known;
+        for (const auto& item : playlist_.items()) known.insert(item.path);
+        std::vector<PlaylistItem> accepted;
+        QStringList scan;
+        for (const auto& value : doc.array()) {
+            if (!value.isObject()) continue;
+            const auto obj = value.toObject();
+            const auto path = obj.value("path").toString();
+            const auto title = obj.value("title").toString();
+            if (path.isEmpty() || path.size() > 4096 || title.size() > 4096 ||
+                path.contains(QChar(0)) || !QFileInfo(path).isAbsolute()) continue;
+            const auto p = path.toStdString();
+            if (!mediapath::isMediaFile(p)) continue;
+            if (settings_.preventDuplicateAdds && known.count(p)) continue;
+            known.insert(p);
+            bool ok = false;
+            auto duration = obj.value("durationMs").toString().toLongLong(&ok);
+            if (!ok || duration < -1 || duration > 31536000000LL) duration = -1;
+            accepted.push_back(PlaylistItem{p, title.isEmpty() ? mediapath::fileStem(p) : title.toStdString(), duration});
+            scan << path;
+        }
+        if (accepted.empty()) return;
+        recordUndo(T("Edit.Add"));
+        const int first = idx >= 0 ? qMin(idx + 1, playlist_.size()) : playlist_.size();
+        int at = first;
+        for (const auto& item : accepted) playlist_.insert(at++, item);
+        engine_.playlistChanged();
+        rebuildList();
+        if (auto* selection = list_->selectionModel()) {
+            selection->clearSelection();
+            selection->setCurrentIndex(model_->index(first, 0), QItemSelectionModel::NoUpdate);
+            for (int row = first; row < at; ++row)
+                if (!list_->isRowHidden(row))
+                    selection->select(model_->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        updateNowPlaying();
+        emitPlaylistChanged("added");
+        setStatus(T("Status.Added").arg(accepted.size()), StatusKind::Success);
+        startScan(scan);
+    });
+    const auto* clipboard = QGuiApplication::clipboard()->mimeData();
+    paste->setEnabled(clipboard && clipboard->hasFormat(clipboardType));
+
     if (idx >= 0) {
         add(":/icons/play.svg", T("Menu.Play"), &PlaylistDock::onPlaySelected);
         add(":/icons/pencil.svg", T("Menu.Rename"), &PlaylistDock::onRename);
@@ -2450,6 +2532,25 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         for (int row = 0; row < playlist_.size(); ++row) rows.push_back(row);
         removeRows(std::move(rows));
     })->setEnabled(!playlist_.empty());
+    add(QString(), T("Menu.RemoveMissingItems"), [this]() {
+        // Only remove entries already marked missing by the scanner.
+        // Never remove the active clip or files on unavailable volumes.
+        std::vector<int> rows;
+        const int current = playlist_.currentIndex();
+        for (int row = 0; row < playlist_.size(); ++row) {
+            if (row == current) continue;
+            const QString path = QString::fromStdString(playlist_.items()[row].path);
+            const auto cached = existsCache_.constFind(path);
+            if (cached == existsCache_.constEnd() || cached.value()) continue;
+            const QFileInfo fi(path);
+            if (!fi.isAbsolute() || fi.exists()) continue;
+            const QStorageInfo volume(fi.absolutePath());
+            if (!volume.isValid() || !volume.isReady()) continue;
+            rows.push_back(row);
+        }
+        if (rows.empty()) { setStatus(T("Status.AllFilesPresent"), StatusKind::Info); return; }
+        removeRows(std::move(rows));
+    })->setEnabled(!playlist_.empty());
     add(QString(), T("Menu.RemoveDuplicateItems"), [this]() {
         std::set<std::string> seen;
         const int current = playlist_.currentIndex();
@@ -2538,6 +2639,22 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         const auto& items = playlist_.items();
         if (mode == 0) std::reverse(sorted.begin(), sorted.end());
         else if (mode == 2) std::shuffle(sorted.begin(), sorted.end(), rng_);
+        else if (mode == 5) {
+            // Query only the selected rows (or the existing list), once per path.
+            // Unknown dates stay at the end; equal dates keep their original order.
+            QHash<QString, QDateTime> dates;
+            for (int row : targetRows) {
+                const auto path = QString::fromStdString(items[row].path);
+                if (!dates.contains(path)) dates.insert(path, QFileInfo(path).lastModified());
+            }
+            std::stable_sort(sorted.begin(), sorted.end(), [&](int a, int b) {
+                const auto x = dates.value(QString::fromStdString(items[a].path));
+                const auto y = dates.value(QString::fromStdString(items[b].path));
+                if (!x.isValid()) return false;
+                if (!y.isValid()) return true;
+                return x < y;
+            });
+        }
         else {
             // Compute names and directories once; never scan the filesystem.
             std::vector<QString> keys;
@@ -2564,8 +2681,8 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         for (size_t i = 0; i < targetRows.size(); ++i) order[targetRows[i]] = sorted[i];
         applyOrder(order);
     };
-    const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder"};
-    for (int i = 0; i < 5; ++i)
+    const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder", "Menu.SortModified"};
+    for (int i = 0; i < 6; ++i)
         connect(sortMenu->addAction(T(sortKeys[i])), &QAction::triggered, this, [sortItems, i]() { sortItems(i); });
     menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
