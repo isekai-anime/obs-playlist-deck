@@ -5,6 +5,17 @@
 
 namespace pld {
 
+TransportPlayAction transportPlayAction(int selected, int current, bool loadedMatches,
+                                       TransportMediaState state) {
+    if (selected >= 0 && selected != current) return TransportPlayAction::Start;
+    if (current >= 0 && loadedMatches) {
+        if (state == TransportMediaState::Paused) return TransportPlayAction::Resume;
+        if (state == TransportMediaState::Playing || state == TransportMediaState::Opening)
+            return TransportPlayAction::Keep;
+    }
+    return selected >= 0 ? TransportPlayAction::Start : TransportPlayAction::Nothing;
+}
+
 PlaybackEngine::PlaybackEngine(Playlist& playlist, IMediaTransport& transport, std::mt19937& rng)
     : playlist_(playlist), transport_(transport), rng_(rng) {}
 
@@ -52,16 +63,18 @@ bool PlaybackEngine::endIsStale() const {
 }
 
 PlaybackResult PlaybackEngine::startAt(int index) {
-    if (!playlist_.setCurrent(index)) return {};
-    const PlaylistItem* item = playlist_.current();
-    if (!item) return {};
+    if (index < 0 || index >= playlist_.size()) return {};
     if (!transport_.bound()) return {PlaybackOutcome::NoSource, index};
+    const bool previousAwaiting = awaitingStart_;
+    const long long previousHandover = handoverMs_;
     awaitingStart_ = true;
     handoverMs_ = now();
-    if (!transport_.playFile(item->path)) {
-        awaitingStart_ = false;
+    if (!transport_.playFile(playlist_.items()[index].path)) {
+        awaitingStart_ = previousAwaiting;
+        handoverMs_ = previousHandover;
         return {PlaybackOutcome::Failed, index};
     }
+    playlist_.setCurrent(index);
     return {PlaybackOutcome::Started, index};
 }
 
