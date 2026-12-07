@@ -64,6 +64,40 @@ TEST_CASE("move reorders and tracks current") {
     CHECK(p.moveDown(2) == false);   // already bottom
 }
 
+TEST_CASE("restoring edit contents follows live playback rather than historical row") {
+    Playlist p;
+    p.setItems({mk("a"), mk("b"), mk("c")});
+    p.setCurrent(2);
+    p.restoreEditedItems({mk("c"), mk("a"), mk("b")});
+    REQUIRE(p.current());
+    CHECK(p.current()->path == "c");
+    CHECK(p.currentIndex() == 0);
+    p.restoreEditedItems({mk("a"), mk("b"), mk("c")});
+    CHECK(p.currentIndex() == 2);
+}
+
+TEST_CASE("restoring edits cannot invent a current item or replace it with another file") {
+    Playlist p;
+    p.setItems({mk("a"), mk("b")});
+    p.restoreEditedItems({mk("b"), mk("a")});
+    CHECK(p.currentIndex() == -1);
+    p.setCurrent(0);
+    p.restoreEditedItems({mk("a"), mk("c")});
+    CHECK(p.currentIndex() == -1);
+    p.restoreEditedItems({mk("a"), mk("b")});
+    CHECK(p.currentIndex() == -1);
+}
+
+TEST_CASE("restoring edits follows duplicate path occurrence when available") {
+    Playlist p;
+    p.setItems({mk("a"), mk("b"), mk("a")});
+    p.setCurrent(2);
+    p.restoreEditedItems({mk("a"), mk("a"), mk("b")});
+    CHECK(p.currentIndex() == 1);
+    p.restoreEditedItems({mk("b"), mk("a")});
+    CHECK(p.currentIndex() == 1);
+}
+
 TEST_CASE("setItems resets current") {
     Playlist p;
     p.add(mk("a"));
