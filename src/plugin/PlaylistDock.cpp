@@ -99,10 +99,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <commctrl.h>
-#ifdef _MSC_VER
-#pragma comment(lib, "Comctl32.lib")
-#endif
 #endif
 
 #ifndef PLD_VERSION
@@ -114,51 +110,6 @@ using namespace pld;
 namespace {
 #ifdef Q_OS_WIN
 constexpr wchar_t kDeckSnapProperty[] = L"PlaylistDeck.FloatingSnap.v1";
-constexpr UINT_PTR kDeckCursorSubclass = 0x504C4433;
-LRESULT CALLBACK deckCursorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
-                               UINT_PTR id, DWORD_PTR) {
-    if (msg == WM_NCDESTROY) {
-        RemoveWindowSubclass(hwnd, deckCursorProc, id);
-        return DefSubclassProc(hwnd, msg, wp, lp);
-    }
-    // The custom translucent title bar can leave the entire frame HTCLIENT.
-    // Restore native resize hit testing on the actual outer window edges.
-    if (msg == WM_NCHITTEST && GetPropW(hwnd, kDeckSnapProperty) && !IsZoomed(hwnd)) {
-        RECT r{};
-        if (GetWindowRect(hwnd, &r)) {
-            const int x = static_cast<short>(LOWORD(lp));
-            const int y = static_cast<short>(HIWORD(lp));
-            const int edge = qMax(4, MulDiv(5, GetDpiForWindow(hwnd), 96));
-            if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
-                const bool l = x < r.left + edge, rr = x >= r.right - edge;
-                const bool t = y < r.top + edge, b = y >= r.bottom - edge;
-                if (l && t) return HTTOPLEFT;
-                if (rr && t) return HTTOPRIGHT;
-                if (l && b) return HTBOTTOMLEFT;
-                if (rr && b) return HTBOTTOMRIGHT;
-                if (l) return HTLEFT;
-                if (rr) return HTRIGHT;
-                if (t) return HTTOP;
-                if (b) return HTBOTTOM;
-            }
-        }
-    }
-    if (msg == WM_SETCURSOR && reinterpret_cast<HWND>(wp) == hwnd &&
-        GetPropW(hwnd, kDeckSnapProperty)) {
-        LPCWSTR cursor = nullptr;
-        switch (LOWORD(lp)) {
-        case HTTOPLEFT: case HTBOTTOMRIGHT: cursor = MAKEINTRESOURCEW(32642); break;
-        case HTTOPRIGHT: case HTBOTTOMLEFT: cursor = MAKEINTRESOURCEW(32643); break;
-        case HTLEFT: case HTRIGHT: cursor = MAKEINTRESOURCEW(32644); break;
-        case HTTOP: case HTBOTTOM: cursor = MAKEINTRESOURCEW(32645); break;
-        }
-        if (cursor) {
-            SetCursor(LoadCursorW(nullptr, cursor));
-            return TRUE;
-        }
-    }
-    return DefSubclassProc(hwnd, msg, wp, lp);
-}
 struct DeckSnapWindows {
     HWND self;
     QList<RECT> rects;
@@ -731,7 +682,6 @@ void PlaylistDock::setupFloatingAppearance() {
         const QPointer<QWidget> original(dock->titleBarWidget());
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
-        bar->setMouseTracking(true);
         bar->setObjectName("pldFloatingTitle");
         bar->setFixedHeight(24);
         bar->setAttribute(Qt::WA_StyledBackground);
@@ -792,16 +742,11 @@ void PlaylistDock::setupFloatingAppearance() {
                 dock->setStyleSheet(originalDockStyle);
             }
 #ifdef Q_OS_WIN
-            if (dock->isFloating() && dock->isWindow()) {
-                const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
-                SetPropW(hwnd, kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
-                SetWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass, 0);
-            } else if (dock->testAttribute(Qt::WA_WState_Created)) {
-                const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
-                RemoveWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass);
-                RemovePropW(hwnd, kDeckSnapProperty);
-            }
+            if (dock->isFloating() && dock->isWindow())
+                SetPropW(reinterpret_cast<HWND>(dock->winId()), kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
 #endif
+            if (!(dock->isFloating() && dock->isWindow())) clearResizeHover();
+            dock->setAttribute(Qt::WA_Hover, dock->isFloating() && dock->isWindow());
             applyPlaylistBackground();
         };
         connect(dock, &QDockWidget::topLevelChanged, this, [this, sync](bool) {
@@ -859,14 +804,7 @@ void PlaylistDock::shutdown() {
     recordPlayback(true);
     if (playbackRecordTimer_) playbackRecordTimer_->stop();
     obsShutdown_ = true;
-#ifdef Q_OS_WIN
-    if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
-        if (dock->testAttribute(Qt::WA_WState_Created)) {
-            const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
-            RemoveWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass);
-        }
-    }
-#endif
+    clearResizeHover();
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
     saveSettings();
@@ -989,21 +927,55 @@ void PlaylistDock::changeEvent(QEvent* event) {
     }
 }
 
+void PlaylistDock::clearResizeHover() {
+    if (resizeHoverWidget_) {
+        if (resizeHoverHadCursor_) resizeHoverWidget_->setCursor(resizeHoverOldCursor_);
+        else resizeHoverWidget_->unsetCursor();
+    }
+    resizeHoverWidget_.clear();
+}
+
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
-#ifdef Q_OS_WIN
-    if (!obsShutdown_ && watched == parentWidget() &&
-        (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show)) {
+    // QDockWidget already owns resizing. Its cursor is set on the dock,
+    // but a child with an explicit cursor can mask it. Correct only the
+    // visible child cursor in the same edge range as Qt's resize handler.
+    if (!obsShutdown_ && watched == parentWidget()) {
         auto* dock = qobject_cast<QDockWidget*>(watched);
-        if (dock && dock->isFloating() && dock->isWindow()) {
-            QTimer::singleShot(0, this, [this, guarded = QPointer<QDockWidget>(dock)]() {
-                if (obsShutdown_ || !guarded || !guarded->isFloating() || !guarded->isWindow()) return;
-                const HWND hwnd = reinterpret_cast<HWND>(guarded->winId());
-                SetPropW(hwnd, kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
-                SetWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass, 0);
-            });
+        if (event->type() == QEvent::HoverLeave || event->type() == QEvent::Leave ||
+            event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate) {
+            clearResizeHover();
+        } else if (dock && (event->type() == QEvent::HoverMove || event->type() == QEvent::HoverEnter) &&
+                   dock->isFloating() && dock->isWindow() && !dock->isMaximized() &&
+                   !dock->isMinimized() && !QApplication::activePopupWidget() &&
+                   QApplication::mouseButtons() == Qt::NoButton) {
+            const QPoint p = dock->mapFromGlobal(QCursor::pos());
+            constexpr int range = 4;
+            const bool horizontal = dock->minimumWidth() < dock->maximumWidth();
+            const bool vertical = dock->minimumHeight() < dock->maximumHeight();
+            const bool l = horizontal && p.x() <= range;
+            const bool r = horizontal && p.x() >= dock->width() - range;
+            const bool t = vertical && p.y() <= range;
+            const bool b = vertical && p.y() >= dock->height() - range;
+            Qt::CursorShape shape = Qt::ArrowCursor;
+            if (dock->rect().contains(p)) {
+                if ((l && t) || (r && b)) shape = Qt::SizeFDiagCursor;
+                else if ((r && t) || (l && b)) shape = Qt::SizeBDiagCursor;
+                else if (l || r) shape = Qt::SizeHorCursor;
+                else if (t || b) shape = Qt::SizeVerCursor;
+            }
+            QWidget* target = shape == Qt::ArrowCursor ? nullptr : dock->childAt(p);
+            if (target != resizeHoverWidget_.data()) {
+                clearResizeHover();
+                if (target) {
+                    resizeHoverWidget_ = target;
+                    resizeHoverHadCursor_ = target->testAttribute(Qt::WA_SetCursor);
+                    resizeHoverOldCursor_ = target->cursor();
+                }
+            }
+            if (target && (!target->testAttribute(Qt::WA_SetCursor) || target->cursor().shape() != shape))
+                target->setCursor(shape);
         }
     }
-#endif
     // No background enumeration: only react to interactive floating-dock geometry.
     if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
         (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
@@ -1548,7 +1520,6 @@ void PlaylistDock::buildUi() {
         content_->deleteLater();
     }
     outer->addWidget(root);
-    root->setMouseTracking(true);
     content_ = root;
     root->setStyleSheet(pld::style::sheet(palette()));
     applyPlaylistBackground();
