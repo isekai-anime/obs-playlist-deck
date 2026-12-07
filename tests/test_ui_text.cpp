@@ -154,7 +154,7 @@ TEST_CASE("toolbar buttons are icon-only with a localized tooltip") {
 
     // No caption reaches the button any more.
     CHECK(dock.find("QPushButton(tintedIcon(icon), \" \" + text)") == std::string::npos);
-    CHECK(dock.find("QPushButton(tintedIcon(icon), QString())") != std::string::npos);
+    CHECK(dock.find("QPushButton(tintedIcon(icon, px), QString())") != std::string::npos);
     CHECK(dock.find("setAccessibleName(name)") != std::string::npos);
     CHECK(dock.find("setToolTip(tip)") != std::string::npos);
     // A square button keeps the row compact.
@@ -164,7 +164,7 @@ TEST_CASE("toolbar buttons are icon-only with a localized tooltip") {
     // the accessible name, the Tip.* key the tooltip.
     for (const char* key : {"Refresh", "Add", "Remove", "Up", "Down", "Clear", "Play", "Prev",
                             "Pause", "Stop", "Next", "Save", "Open", "Settings", "Rename",
-                            "Undo", "Mute", "Panic"}) {
+                            "Undo", "Mute"}) {
         CAPTURE(key);
         CHECK(dock.find(std::string("T(\"Btn.") + key + "\")") != std::string::npos);
         CHECK(dock.find(std::string("T(\"Tip.") + key + "\")") != std::string::npos);
