@@ -99,6 +99,24 @@ void Playlist::setItems(std::vector<PlaylistItem> items) {
     resume_ = -1;
 }
 
+void Playlist::restoreEditedItems(std::vector<PlaylistItem> items) {
+    int restored = -1;
+    if (const auto* playing = current()) {
+        // Prefer the same occurrence of the same path. If that occurrence
+        // disappeared, keep a remaining matching path rather than a different file.
+        int occurrence = 0;
+        for (int i = 0; i < current_; ++i)
+            if (items_[i].path == playing->path) ++occurrence;
+        for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+            if (items[i].path != playing->path) continue;
+            restored = i;
+            if (occurrence-- == 0) break;
+        }
+    }
+    setItems(std::move(items));
+    setCurrent(restored);
+}
+
 void Playlist::setItemsKeepCurrent(std::vector<PlaylistItem> items) {
     const int keep = current_;
     items_ = std::move(items);
