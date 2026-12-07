@@ -99,6 +99,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <commctrl.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "Comctl32.lib")
+#endif
 #endif
 
 #ifndef PLD_VERSION
@@ -110,6 +114,29 @@ using namespace pld;
 namespace {
 #ifdef Q_OS_WIN
 constexpr wchar_t kDeckSnapProperty[] = L"PlaylistDeck.FloatingSnap.v1";
+constexpr UINT_PTR kDeckCursorSubclass = 0x504C4433;
+LRESULT CALLBACK deckCursorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+                               UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, deckCursorProc, id);
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    if (msg == WM_SETCURSOR && reinterpret_cast<HWND>(wp) == hwnd &&
+        GetPropW(hwnd, kDeckSnapProperty)) {
+        LPCWSTR cursor = nullptr;
+        switch (LOWORD(lp)) {
+        case HTTOPLEFT: case HTBOTTOMRIGHT: cursor = MAKEINTRESOURCEW(32642); break;
+        case HTTOPRIGHT: case HTBOTTOMLEFT: cursor = MAKEINTRESOURCEW(32643); break;
+        case HTLEFT: case HTRIGHT: cursor = MAKEINTRESOURCEW(32644); break;
+        case HTTOP: case HTBOTTOM: cursor = MAKEINTRESOURCEW(32645); break;
+        }
+        if (cursor) {
+            SetCursor(LoadCursorW(nullptr, cursor));
+            return TRUE;
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
 struct DeckSnapWindows {
     HWND self;
     QList<RECT> rects;
@@ -657,8 +684,7 @@ void PlaylistDock::setupFloatingAppearance() {
     if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
         // Set before OBS restores its saved floating state / creates the native window.
         dock->setAttribute(Qt::WA_TranslucentBackground, true);
-        qApp->installEventFilter(this);
-        dock->setMouseTracking(true);
+        dock->installEventFilter(this);
         const QPointer<QWidget> original(dock->titleBarWidget());
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
@@ -723,8 +749,15 @@ void PlaylistDock::setupFloatingAppearance() {
                 dock->setStyleSheet(originalDockStyle);
             }
 #ifdef Q_OS_WIN
-            if (dock->isFloating() && dock->isWindow())
-                SetPropW(reinterpret_cast<HWND>(dock->winId()), kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+            if (dock->isFloating() && dock->isWindow()) {
+                const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
+                SetPropW(hwnd, kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+                SetWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass, 0);
+            } else if (dock->testAttribute(Qt::WA_WState_Created)) {
+                const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
+                RemoveWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass);
+                RemovePropW(hwnd, kDeckSnapProperty);
+            }
 #endif
             applyPlaylistBackground();
         };
@@ -783,6 +816,14 @@ void PlaylistDock::shutdown() {
     recordPlayback(true);
     if (playbackRecordTimer_) playbackRecordTimer_->stop();
     obsShutdown_ = true;
+#ifdef Q_OS_WIN
+    if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) {
+        if (dock->testAttribute(Qt::WA_WState_Created)) {
+            const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
+            RemoveWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass);
+        }
+    }
+#endif
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     if (nowTitle_) static_cast<NowPlayingLabel*>(nowTitle_)->suspend();
     saveSettings();
@@ -905,29 +946,6 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
-    // Client-edge cursor only for this floating dock. No polling and no global cursor override.
-    if (!obsShutdown_ && (event->type() == QEvent::MouseMove || event->type() == QEvent::Leave ||
-                         event->type() == QEvent::Enter)) {
-        auto* dock = qobject_cast<QDockWidget*>(parentWidget());
-        auto* widget = qobject_cast<QWidget*>(watched);
-        if (dock && widget && dock->isFloating() && dock->isWindow() &&
-            (widget == dock || dock->isAncestorOf(widget)) &&
-            !(QApplication::mouseButtons() & Qt::LeftButton)) {
-            const QPoint p = dock->mapFromGlobal(QCursor::pos());
-            const QRect r = dock->rect();
-            const bool l = p.x() < 5, rr = p.x() >= r.width()-5;
-            const bool t = p.y() < 5, b = p.y() >= r.height()-5;
-            Qt::CursorShape shape = Qt::ArrowCursor;
-            if (r.contains(p)) {
-                if ((l && t) || (rr && b)) shape = Qt::SizeFDiagCursor;
-                else if ((rr && t) || (l && b)) shape = Qt::SizeBDiagCursor;
-                else if (l || rr) shape = Qt::SizeHorCursor;
-                else if (t || b) shape = Qt::SizeVerCursor;
-            }
-            if (shape != Qt::ArrowCursor) dock->setCursor(shape);
-            else if (dock->testAttribute(Qt::WA_SetCursor)) dock->unsetCursor();
-        }
-    }
     // No background enumeration: only react to interactive floating-dock geometry.
     if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
         (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
@@ -1216,11 +1234,12 @@ void PlaylistDock::buildUi() {
     seekRow->addWidget(seek_);
     cardCol->addLayout(seekRow);
 
-    timeLabel_ = new QLabel();
+    timeLabel_ = new ElidedLabel();
+    static_cast<ElidedLabel*>(timeLabel_)->setAutoToolTip(true);
     // Tabular figures: a proportional font makes the counter jitter as digits
     // change, which is exactly what peripheral vision notices.
     timeLabel_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    timeLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    timeLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     timeLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* upNext = new ElidedLabel();
     upNext->setAutoToolTip(true);
@@ -1260,22 +1279,21 @@ void PlaylistDock::buildUi() {
         volume_->setToolTip(QString::number(value) + QStringLiteral("%"));
     });
     trRow->addWidget(upNext_);
-    trRow->addStretch(1);
-    trRow->addWidget(timeLabel_);
-    const auto modeButton = [this, mk, trRow](pld::EndMode mode, const char* key, const char* tip, const QString& paths) {
+    trRow->addWidget(timeLabel_, 1);
+    const auto modeButton = [this, mk, root](pld::EndMode mode, const char* key, const char* tip, const QString& paths) {
         const QString svg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">") + paths + QStringLiteral("</svg>");
         auto* button = mk(svg, T(key), T(tip));
         button->setFixedSize(24, 24);
         button->setProperty("pldEndMode", static_cast<int>(mode));
-        trRow->addWidget(button);
+        button->setParent(root);
         connect(button, &QPushButton::clicked, this, [this, mode]() {
             wsSetMode(static_cast<int>(engine_.mode() == mode ? pld::EndMode::PlayNext : mode));
         });
         return button;
     };
-    modeButton(pld::EndMode::Loop, "OnEnd.Loop", "OnEndTip.Loop", QStringLiteral("<path d=\"M3 10 A9 9 0 0 1 19 6 L22 10 M22 3 V10 H15 M21 14 A9 9 0 0 1 5 18 L2 14 M2 21 V14 H9\"/>"));
-    modeButton(pld::EndMode::Shuffle, "OnEnd.Shuffle", "OnEndTip.Shuffle", QStringLiteral("<path d=\"M2 6 H5 C10 6 14 18 19 18 H22 M18 14 L22 18 L18 22 M2 18 H5 C10 18 14 6 19 6 H22 M18 2 L22 6 L18 10\"/>"));
-    modeButton(pld::EndMode::RepeatOne, "OnEnd.RepeatOne", "OnEndTip.RepeatOne", QStringLiteral("<path d=\"M4 10 V5 H20 L16 1 M20 5 L16 9 M20 14 V19 H4 L8 15 M4 19 L8 23 M11 10 L13 8 V15\"/>"));
+    auto* loopBtn = modeButton(pld::EndMode::Loop, "OnEnd.Loop", "OnEndTip.Loop", QStringLiteral("<path d=\"M3 10 A9 9 0 0 1 19 6 L22 10 M22 3 V10 H15 M21 14 A9 9 0 0 1 5 18 L2 14 M2 21 V14 H9\"/>"));
+    auto* shuffleBtn = modeButton(pld::EndMode::Shuffle, "OnEnd.Shuffle", "OnEndTip.Shuffle", QStringLiteral("<path d=\"M2 6 H5 C10 6 14 18 19 18 H22 M18 14 L22 18 L18 22 M2 18 H5 C10 18 14 6 19 6 H22 M18 2 L22 6 L18 10\"/>"));
+    auto* repeatBtn = modeButton(pld::EndMode::RepeatOne, "OnEnd.RepeatOne", "OnEndTip.RepeatOne", QStringLiteral("<path d=\"M4 10 V5 H20 L16 1 M20 5 L16 9 M20 14 V19 H4 L8 15 M4 19 L8 23 M11 10 L13 8 V15\"/>"));
     cardCol->addLayout(trRow);
 
     // ---- Filter -----------------------------------------------------------
@@ -1353,8 +1371,9 @@ void PlaylistDock::buildUi() {
     totals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     totals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     totalsLabel_ = totals;
-    auto* selectedTotals = new QLabel();
-    selectedTotals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* selectedTotals = new ElidedLabel();
+    selectedTotals->setAutoToolTip(true);
+    selectedTotals->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     selectedTotals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     selectedTotalsLabel_ = selectedTotals;
@@ -1434,7 +1453,10 @@ void PlaylistDock::buildUi() {
     opsRow->insertWidget(2, settingsBtn);
     auto* searchBtn = mk(":/icons/search.svg", T("Filter.Placeholder"), T("Filter.Placeholder"));
     opsRow->insertWidget(3, searchBtn);
-    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn})
+    opsRow->insertWidget(4, loopBtn);
+    opsRow->insertWidget(5, shuffleBtn);
+    opsRow->insertWidget(6, repeatBtn);
+    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn, loopBtn, shuffleBtn, repeatBtn})
         b->setFixedSize(24, 24);
     const auto openSearch = [this, filterPanel]() {
         filterPanel->show();
@@ -1456,8 +1478,8 @@ void PlaylistDock::buildUi() {
     connect(closeSearchShortcut, &QShortcut::activated, root, closeSearch);
     loadedLabel_->setParent(root);
     loadedLabel_->hide();
-    opsRow->insertWidget(4, status_, 1);
-    opsRow->insertWidget(5, updateLink_);
+    opsRow->insertWidget(7, status_, 1);
+    opsRow->insertWidget(8, updateLink_);
 
 
     // buildUi() runs again on a language change, so swap the previous contents
