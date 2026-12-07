@@ -187,6 +187,27 @@ QString T(const char* key) { return QString::fromUtf8(obs_module_text(key)); }
 constexpr int kIconPx = pld::style::kIconPx;
 constexpr int kButtonPx = pld::style::kButtonPx;
 
+// Match the visible extent of the unmodified refresh SVG. The transport
+// glyphs intentionally have larger intrinsic padding than outline icons.
+int toolbarIconSize(const QString& resource) {
+    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return kIconPx;
+    if (resource.endsWith(QStringLiteral("/skip-back.svg")) ||
+        resource.endsWith(QStringLiteral("/skip-forward.svg")) ||
+        resource.endsWith(QStringLiteral("/pause.svg"))) return 24;
+    if (resource.endsWith(QStringLiteral("/stop.svg"))) return 26;
+    if (resource.endsWith(QStringLiteral("/play.svg"))) return 22;
+    if (resource.endsWith(QStringLiteral("/volume.svg")) ||
+        resource.endsWith(QStringLiteral("/volume-x.svg"))) return 19;
+    if (resource.endsWith(QStringLiteral("/save.svg"))) return 19;
+    if (resource.endsWith(QStringLiteral("/folder-open.svg")) ||
+        resource.endsWith(QStringLiteral("/search.svg"))) return 20;
+    if (resource.endsWith(QStringLiteral("/library.svg"))) return 19;
+    if (resource.endsWith(QStringLiteral("/chevron-up.svg")) ||
+        resource.endsWith(QStringLiteral("/chevron-down.svg"))) return 24;
+    if (resource.startsWith(QStringLiteral("<svg"))) return 17;
+    return kIconPx;
+}
+
 // Timings, named rather than sprinkled through the file as bare numbers.
 constexpr int kTickMs = 500;             // playback position refresh
 constexpr int kStatusFadeMs = 6000;      // how long a transient status stays up
@@ -1156,11 +1177,12 @@ void PlaylistDock::buildUi() {
     // Qt::NoFocus, which made every one of them unreachable by Tab while the
     // accessible names claimed otherwise.
     auto mk = [this](const QString& icon, const QString& name, const QString& tip) {
-        auto* b = new QPushButton(tintedIcon(icon), QString());
+        const int px = toolbarIconSize(icon);
+        auto* b = new QPushButton(tintedIcon(icon, px), QString());
         b->setToolTip(tip);
         b->setAccessibleName(name);
         b->setAccessibleDescription(tip);
-        b->setIconSize(QSize(kIconPx, kIconPx));
+        b->setIconSize(QSize(px, px));
         b->setFixedSize(kButtonPx, kButtonPx);
         b->setProperty("pldIcon", true);
         b->setCursor(Qt::ArrowCursor);
@@ -1296,7 +1318,7 @@ void PlaylistDock::buildUi() {
     muteBtn_->setCheckable(true);
     auto* playSelBtn = mk(":/icons/play.svg", T("Btn.Play"), T("Tip.Play"));
     for (auto* b : {prevBtn, playSelBtn, playPauseBtn_, stopBtn, nextBtn, muteBtn_}) {
-        b->setFixedSize(24, 24);
+        b->setFixedSize(kButtonPx, kButtonPx);
         trRow->addWidget(b);
     }
     volume_ = new QSlider(Qt::Horizontal);
@@ -1316,7 +1338,7 @@ void PlaylistDock::buildUi() {
     const auto modeButton = [this, mk, root](pld::EndMode mode, const char* key, const char* tip, const QString& paths) {
         const QString svg = QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">") + paths + QStringLiteral("</svg>");
         auto* button = mk(svg, T(key), T(tip));
-        button->setFixedSize(24, 24);
+        button->setFixedSize(kButtonPx, kButtonPx);
         button->setProperty("pldEndMode", static_cast<int>(mode));
         button->setParent(root);
         connect(button, &QPushButton::clicked, this, [this, mode]() {
@@ -1341,7 +1363,7 @@ void PlaylistDock::buildUi() {
     filterEdit_->setAccessibleName(T("Filter.Placeholder"));
     filterEdit_->setMaxLength(512);
     searchRow_ = -1;
-    filterEdit_->addAction(tintedIcon(":/icons/search.svg"), QLineEdit::LeadingPosition);
+    filterEdit_->addAction(tintedIcon(":/icons/search.svg", toolbarIconSize(QStringLiteral(":/icons/search.svg"))), QLineEdit::LeadingPosition);
     filterCount_ = new QLabel();
     filterCount_->setAccessibleName(T("Filter.Matches.Name"));
     filterEdit_->setFixedHeight(kButtonPx);
@@ -1488,13 +1510,7 @@ void PlaylistDock::buildUi() {
     opsRow->insertWidget(4, loopBtn);
     opsRow->insertWidget(5, shuffleBtn);
     opsRow->insertWidget(6, repeatBtn);
-    // Match the visible ink size of the stock refresh glyph (24-unit viewBox).
-    // Keep a uniform button pitch; compensate only for each SVG's inner padding.
-    for (auto* b : {saveBtn, openBtn, settingsBtn, searchBtn, loopBtn, shuffleBtn, repeatBtn}) {
-        b->setFixedSize(kButtonPx, kButtonPx);
-        const int px = b == saveBtn ? 19 : b == openBtn || b == searchBtn ? 20 : 17;
-        b->setIconSize(QSize(px, px));
-    }
+    // All toolbar buttons use the common metrics from mk().
     const auto openSearch = [this, filterPanel]() {
         filterPanel->show();
         filterEdit_->setFocus(Qt::ShortcutFocusReason);
@@ -1748,7 +1764,7 @@ void PlaylistDock::updateTransportIcons() {
     const int state = paused ? 1 : 0;
     if (state != lastTransportState_) {
         lastTransportState_ = state;
-        playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg")));
+        playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg"), playPauseBtn_->iconSize().width()));
         playPauseBtn_->setToolTip(paused ? T("Tip.ResumePlayback") : T("Tip.Pause"));
     }
     const QSignalBlocker blocker(playPauseBtn_);
@@ -1776,7 +1792,7 @@ void PlaylistDock::updateMuteButton() {
     updateVolume();
     muteBtn_->setChecked(muted);
     muteBtn_->setIcon(tintedIcon(muted ? QStringLiteral(":/icons/volume-x.svg")
-                                       : QStringLiteral(":/icons/volume.svg")));
+                                       : QStringLiteral(":/icons/volume.svg"), muteBtn_->iconSize().width()));
 }
 
 void PlaylistDock::updateNowPlayingTitle() {
