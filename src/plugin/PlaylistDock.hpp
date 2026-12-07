@@ -226,7 +226,7 @@ private:
     std::vector<int> selectedRows() const;
     void setLoadedPlaylist(const QString& path);
     void setStatus(const QString& msg, StatusKind kind = StatusKind::Info);
-    QIcon tintedIcon(const QString& resource) const;
+    QIcon tintedIcon(const QString& resource, int logical = 0) const;
     void retintIcons();
     void applyTheme();
     void applyPlaylistBackground();
