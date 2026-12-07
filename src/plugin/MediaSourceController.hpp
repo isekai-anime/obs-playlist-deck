@@ -64,6 +64,8 @@ public:
     bool isMuted() const;
     void setMuted(bool muted);
     void toggleMute();
+    bool monitoringEnabled() const;
+    void setMonitoringEnabled(bool enabled);
     void play();
     void pause();
     void togglePlayPause();
