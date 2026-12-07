@@ -1,0 +1,175 @@
+# Windows-only adaptation of the upstream v1.4.2 build workflow.
+name: Playlist Deck R47 Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: playlist-deck-r47-windows
+  cancel-in-progress: false
+env:
+  OBS_VERSION: "33.0.3"
+  PLD_TRACE_LOG: "OFF"
+jobs:
+  windows:
+    name: Windows x64
+    timeout-minutes: 35
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 9eca7e10ad25e0bc843e4ad8eadfcc2d8ef48f50
+          persist-credentials: false
+      - name: Configure existing core tests
+        run: cmake -B core-test -S . -A x64 -DBUILD_PLUGIN=OFF -DBUILD_TESTS=ON
+      - name: Build existing core tests
+        run: cmake --build core-test --config Release --parallel 2
+      - name: Run playback engine regression tests
+        run: .\core-test\tests\Release\playlist-deck-tests.exe '--source-file=*test_playback_engine.cpp,*test_playlist.cpp'
+      - name: Run edit integration source guards
+        run: .\core-test\tests\Release\playlist-deck-tests.exe '--test-case=undo restores edits*,replacing a playlist*,panic stops*,Up and Down record*'
+      - name: Run complete existing suite
+
+        run: ctest --test-dir core-test -C Release --output-on-failure --timeout 60 -j 1
+
+
+      # Qt and the prebuilt deps are OBS's own, for OBS_VERSION: the obs-deps
+      # release its CMakePresets.json names. Qt used to come from aqtinstall at
+      # a version typed in here (6.7.3), while OBS 32.2 ships 6.11.1 -- and the
+      # Qt guard below was checked against a second hand-typed "6.7", so it
+      # agreed with the mistake instead of catching it. OBS_QT_ABI now comes
+      # from the obs-deps build script, a source independent of the Qt the
+      # build actually finds, which is what makes the guard mean something.
+      - name: Resolve OBS dependencies
+        run: python tools/obs_deps.py --obs-version "${{ env.OBS_VERSION }}" --platform windows
+
+      # --- OBS prebuilt deps and Qt (cached per obs-deps release) ---
+      - name: Cache obs-deps
+        id: cache-deps
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            C:\obs-deps
+            C:\obs-deps-qt6
+          key: obsdeps-win-x64-${{ env.OBS_DEPS_VERSION }}-qt6-${{ env.OBS_QT6_DEPS_VERSION }}-v2
+      - name: Download OBS pre-built deps and Qt
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Get-Deps($release, $asset, $destination) {
+            $raw = "C:\deps-raw\$asset"
+            New-Item -ItemType Directory -Path $raw, $destination -Force | Out-Null
+            gh release download $release --repo obsproject/obs-deps --pattern "$asset.zip" --dir $raw
+            if ($LASTEXITCODE -ne 0) { throw "could not download $asset.zip from obs-deps $release" }
+            Expand-Archive "$raw\$asset.zip" -DestinationPath "$raw\x"
+            $top = Get-ChildItem "$raw\x"
+            if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $top = Get-ChildItem $top[0].FullName }
+            $top | Move-Item -Destination $destination
+          }
+          Get-Deps $env:OBS_DEPS_VERSION "windows-deps-$env:OBS_DEPS_VERSION-x64" C:\obs-deps
+          Get-Deps $env:OBS_QT6_DEPS_VERSION "windows-deps-qt6-$env:OBS_QT6_DEPS_VERSION-x64" C:\obs-deps-qt6
+      - name: Qt environment
+        shell: powershell
+        run: |
+          "Qt6_DIR=C:\obs-deps-qt6" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "C:\obs-deps-qt6\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # --- OBS dev libs (cached per OBS version and deps) ---
+      # The expensive part: building libobs + obs-frontend-api from source. The
+      # installed dev tree lives at the fixed path C:\obs-dev, so the cache stays
+      # valid across runs (deps/Qt are also at fixed C:\ paths).
+      - name: Cache OBS dev
+        id: cache-obsdev
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: C:\obs-dev
+          key: obsdev-win-${{ env.OBS_VERSION }}-${{ env.OBS_DEPS_VERSION }}-v2
+      - name: Download OBS source
+        if: steps.cache-obsdev.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          curl -L "https://github.com/obsproject/obs-studio/archive/refs/tags/%OBS_VERSION%.zip" -o obs.zip
+          tar -xf obs.zip -C C:\
+      # OBS 33: generate obs-core-modules.c with core modules off; see
+      # obs-compat-probe. A no-op before 33.
+      - name: Patch OBS source
+        if: steps.cache-obsdev.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          perl -pi -e 's/^(\s*)set_property\(GLOBAL APPEND PROPERTY OBS_FEATURES_DISABLED "Core Modules"\)\s*$/$&$1set_obs_core_modules()\n/' \
+            "/c/obs-studio-${OBS_VERSION}/plugins/CMakeLists.txt"
+          # OBS 33's Windows helper calls add_dependencies(obs-studio <execs>
+          # <mods>), which errors when both lists are empty -- as they are here,
+          # with every module off and only obs-frontend-api built. The same
+          # guard the compat probe applies on Linux; no match, no change, on
+          # versions without the call.
+          sed -i 's|add_dependencies(${target} ${obs_executables} ${obs_modules})|if(obs_executables OR obs_modules)\n      add_dependencies(${target} ${obs_executables} ${obs_modules})\n    endif()|' \
+            "/c/obs-studio-${OBS_VERSION}/cmake/windows/helpers.cmake"
+      - name: Configure OBS
+        if: steps.cache-obsdev.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          rem ENABLE_CORE_MODULES is OBS 33's name for ENABLE_PLUGINS; see obs-compat-probe.
+          cmake -B C:\obs-build -S "C:\obs-studio-${{ env.OBS_VERSION }}" -A x64 ^
+            -DENABLE_PLUGINS=OFF ^
+            -DENABLE_CORE_MODULES=OFF ^
+            -DENABLE_SCRIPTING=OFF ^
+            -DENABLE_BROWSER=OFF ^
+            -DENABLE_UPDATER=OFF ^
+            -DCMAKE_SYSTEM_VERSION=10.0 ^
+            -DDepsPath="C:\obs-deps" ^
+            -DFFMPEG_PATH="C:\obs-deps" ^
+            -DQTDIR="%Qt6_DIR%" ^
+            -DCMAKE_PREFIX_PATH="C:\obs-deps;%Qt6_DIR%"
+      - name: Build OBS
+        if: steps.cache-obsdev.outputs.cache-hit != 'true'
+        run: cmake --build C:\obs-build --target obs-frontend-api --config Release --parallel 2
+      - name: Install OBS dev
+        if: steps.cache-obsdev.outputs.cache-hit != 'true'
+        run: cmake --install C:\obs-build --config Release --component Development --prefix C:\obs-dev
+      - name: Configure plugin
+        shell: cmd
+        run: |
+          cmake -B build -S . -A x64 ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DBUILD_TESTS=OFF ^
+            -DPLD_TRACE_LOG=%PLD_TRACE_LOG% ^
+            -DPLD_EXPECTED_QT=%OBS_QT_ABI% ^
+            -DCMAKE_PREFIX_PATH="C:\obs-dev;%Qt6_DIR%;C:\obs-deps"
+      - name: Build plugin
+        run: cmake --build build --config Release --parallel 2
+      # The install tree IS the package: one obs-playlist-deck folder holding
+      # the OBS 33 layout (obs-playlist-deck.dll next to data\) and the legacy
+      # one (bin\64bit\) for OBS 32 and earlier. It is meant to be extracted
+      # into C:\ProgramData\obs-studio\plugins -- the only per-install folder
+      # OBS searches on Windows.
+      - name: Install plugin
+        run: cmake --install build --config Release --prefix "${{ github.workspace }}\pkg"
+      - name: Package (C:\ProgramData\obs-studio\plugins layout, OBS 33 + legacy)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dst = "${{ github.workspace }}\pkg\obs-playlist-deck"
+          foreach ($f in 'obs-playlist-deck.dll', 'bin\64bit\obs-playlist-deck.dll', 'data\locale\en-US.ini') {
+            if (-not (Test-Path "$dst\$f")) { throw "missing from the package: obs-playlist-deck\$f" }
+          }
+          Compress-Archive -Path $dst -DestinationPath "${{ github.workspace }}\obs-playlist-deck-windows.zip" -Force
+      - name: Verify package hashes
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $a = (Get-FileHash pkg/obs-playlist-deck/obs-playlist-deck.dll).Hash
+          $b = (Get-FileHash pkg/obs-playlist-deck/bin/64bit/obs-playlist-deck.dll).Hash
+          if ($a -ne $b) { throw "DLL mismatch" }
+          Get-FileHash obs-playlist-deck-windows.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  obs-playlist-deck-windows.zip" } | Set-Content SHA256.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: PlaylistDeck-R47-Windows
+          path: |
+            obs-playlist-deck-windows.zip
+            SHA256.txt
+          retention-days: 7
+          if-no-files-found: error
