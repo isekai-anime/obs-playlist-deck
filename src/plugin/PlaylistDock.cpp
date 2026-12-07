@@ -160,7 +160,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
     if (resource.endsWith(QStringLiteral("/folder-open.svg"))) return -1.0;
     if (resource.endsWith(QStringLiteral("/settings.svg")) ||
         resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
-    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
+    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -6.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
     return 0.0;
