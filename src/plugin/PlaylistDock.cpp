@@ -154,19 +154,16 @@ constexpr int kButtonPx = pld::style::kButtonPx;
 
 // Match the visible extent of the unmodified refresh SVG. The transport
 // glyphs intentionally have larger intrinsic padding than outline icons.
-int toolbarOpticalOffsetX(const QString& resource) {
-    // These lower-row glyphs have visually right-heavy artwork inside their
-    // 24x24 viewBox. Keep the 28px button cells in place and compensate only
-    // the rendered artwork, leaving the first two lower-row icons untouched.
+qreal toolbarOpticalOffsetX(const QString& resource) {
+    // Per-glyph optical corrections measured from the R51 toolbar screenshot.
+    // Button cells and row spacing stay fixed; only SVG artwork is translated.
+    if (resource.endsWith(QStringLiteral("/folder-open.svg"))) return -1.0;
     if (resource.endsWith(QStringLiteral("/settings.svg")) ||
-        resource.endsWith(QStringLiteral("/search.svg")) ||
-        resource.endsWith(QStringLiteral("/refresh.svg")) ||
-        resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6")) ||
-        resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22")) ||
-        resource.contains(QStringLiteral("M4 10 V5 H20"))) {
-        return -1;
-    }
-    return 0;
+        resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
+    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
+    if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
+    if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
+    return 0.0;
 }
 
 int toolbarIconSize(const QString& resource) {
