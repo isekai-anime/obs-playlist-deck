@@ -2,6 +2,7 @@
 #include "UpdateChecker.hpp"
 
 #include <string>
+#include <obs-module.h>
 
 #if HAVE_CURL
 #include <curl/curl.h>
@@ -16,6 +17,10 @@ const char* kLatestApi =
 // to something else entirely would be appended to this string until memory ran
 // out; returning short of what curl offered aborts the transfer.
 constexpr size_t kMaxBodyBytes = 1024 * 1024;
+
+int curlCancelled(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return QThread::currentThread()->isInterruptionRequested() ? 1 : 0;
+}
 
 size_t curlAppend(char* ptr, size_t size, size_t nmemb, void* userdata) {
     const size_t bytes = size * nmemb;
@@ -36,6 +41,7 @@ bool UpdateChecker::available() {
 }
 
 void UpdateWorker::fetch(bool manual) {
+    if (QThread::currentThread()->isInterruptionRequested()) return;
     std::string body;
     std::string error;
 #if HAVE_CURL
@@ -74,6 +80,8 @@ void UpdateWorker::fetch(bool manual) {
 #endif
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
         curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &curlCancelled);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &curlAppend);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
         const CURLcode rc = curl_easy_perform(curl);
@@ -130,10 +138,12 @@ void UpdateChecker::shutdown() {
     if (stopped_) return;
     stopped_ = true;
     if (thread_ && thread_->isRunning()) {
+        thread_->requestInterruption();
         thread_->quit();
-        // The request itself is capped at ten seconds by CURLOPT_TIMEOUT, but
-        // OBS must not wait that long to close: give it a moment, then move on.
-        if (!thread_->wait(3000)) {
+        // Allow the existing transfer timeout to expire if the progress callback
+        // cannot run during a blocking DNS or connection operation.
+        if (!thread_->wait(11000)) {
+            blog(LOG_ERROR, "[obs-playlist-deck] update worker did not honor cancellation; forced termination fallback");
             thread_->terminate();
             thread_->wait(1000);
         }
