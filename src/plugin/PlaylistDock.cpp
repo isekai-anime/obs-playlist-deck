@@ -857,9 +857,10 @@ void PlaylistDock::clearStalePluginFile() {
 
 // ---- Icons ---------------------------------------------------------------
 
-QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active) const {
-    const QColor c = active || (resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active")))
-        ? pld::style::accent(palette()) : palette().color(QPalette::ButtonText);
+QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active, const QColor& customColor) const {
+    const QColor c = customColor.isValid() ? customColor :
+        (active || (resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active")))
+        ? pld::style::accent(palette()) : palette().color(QPalette::ButtonText));
     // Rasterizing an SVG twice per button is not free, and a theme switch
     // re-tints every one of them: cache by resource and ink colour.
     if (logical <= 0) logical = kIconPx;
@@ -891,11 +892,13 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
 
 void PlaylistDock::retintIcons() {
     lastTransportState_ = -1; // force the transport glyph to be re-tinted too
+    lastMuteState_ = -1;
     // OBS 31 switches theme without restarting. Icons tinted once at build time
     // stayed dark-on-dark (or light-on-light) from that moment on.
     for (const auto& entry : iconButtons_) {
         if (!entry.first) continue;
-        entry.first->setIcon(tintedIcon(entry.second, entry.first->iconSize().width()));
+        entry.first->setIcon(tintedIcon(entry.second, entry.first->iconSize().width(),
+            entry.first->property("pldMomentary").toBool() && entry.first->isDown()));
     }
     updateTransportIcons();
     updateMuteButton();
@@ -936,6 +939,22 @@ void PlaylistDock::clearResizeHover() {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // A right click on the mute button controls only the program output.
+    // Consume both mouse events so no left-click toggle or menu is generated.
+    if (muteBtn_ && watched == muteBtn_ && !obsShutdown_) {
+        if (event->type() == QEvent::MouseButtonPress ||
+            event->type() == QEvent::MouseButtonDblClick ||
+            event->type() == QEvent::MouseButtonRelease) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::RightButton) {
+                if (event->type() == QEvent::MouseButtonRelease &&
+                    muteBtn_->isEnabled() && muteBtn_->rect().contains(mouse->position().toPoint()))
+                    onToggleMute();
+                return true;
+            }
+        }
+        if (event->type() == QEvent::ContextMenu) return true;
+    }
     // QDockWidget already owns resizing. Its cursor is set on the dock,
     // but a child with an explicit cursor can mask it. Correct only the
     // visible child cursor in the same edge range as Qt's resize handler.
@@ -1293,6 +1312,20 @@ void PlaylistDock::buildUi() {
         b->setFixedSize(kButtonPx, kButtonPx);
         trRow->addWidget(b);
     }
+    // Momentary transport actions use the same accent as persistent modes,
+    // but only while held. QPushButton also emits these signals for keyboard use.
+    for (const auto& entry : iconButtons_) {
+        auto* b = entry.first.data();
+        if (b != prevBtn && b != playSelBtn && b != stopBtn && b != nextBtn) continue;
+        const QString glyph = entry.second;
+        b->setProperty("pldMomentary", true);
+        connect(b, &QPushButton::pressed, this, [this, b, glyph]() {
+            b->setIcon(tintedIcon(glyph, b->iconSize().width(), true));
+        });
+        connect(b, &QPushButton::released, this, [this, b, glyph]() {
+            b->setIcon(tintedIcon(glyph, b->iconSize().width()));
+        });
+    }
     volume_ = new QSlider(Qt::Horizontal);
     volume_->setObjectName("pldVolume");
     volume_->setRange(0, 100);
@@ -1540,6 +1573,7 @@ void PlaylistDock::buildUi() {
     connect(stopBtn, &QPushButton::clicked, this, &PlaylistDock::onStop);
     connect(nextBtn, &QPushButton::clicked, this, &PlaylistDock::onNext);
     connect(muteBtn_, &QPushButton::clicked, this, &PlaylistDock::onToggleMonitoring);
+    muteBtn_->installEventFilter(this);
     connect(saveBtn, &QPushButton::clicked, this, &PlaylistDock::onSavePlaylist);
     connect(openBtn, &QPushButton::clicked, this, &PlaylistDock::onOpenPlaylist);
 
@@ -1585,6 +1619,7 @@ void PlaylistDock::buildUi() {
 
     retintIcons();
     lastTransportState_ = -1; // the button is new; whatever it showed is gone
+    lastMuteState_ = -1;
     updatePlaylistCombo();
     rebuildList();
     updateNowPlaying();
@@ -1758,14 +1793,23 @@ void PlaylistDock::updateVolume() {
 void PlaylistDock::updateMuteButton() {
     if (!muteBtn_) return;
     const bool bound = controller_.isBound();
-    const bool muted = bound && !controller_.monitoringEnabled();
+    const bool localMuted = bound && !controller_.monitoringEnabled();
+    const bool programMuted = bound && controller_.isMuted();
+    const int state = (localMuted ? 1 : 0) | (programMuted ? 2 : 0);
     muteBtn_->setEnabled(bound);
     updateVolume();
     const QSignalBlocker blocker(muteBtn_);
-    muteBtn_->setChecked(muted);
-    muteBtn_->setIcon(tintedIcon(muted ? QStringLiteral(":/icons/volume-x.svg")
-                                       : QStringLiteral(":/icons/volume.svg"), muteBtn_->iconSize().width(), muted));
-    muteBtn_->setToolTip(T(muted ? "Tip.MonitorOn" : "Tip.MonitorOff"));
+    muteBtn_->setChecked(localMuted);
+    if (lastMuteState_ == state) return;
+    lastMuteState_ = state;
+    const QColor color = state == 3 ? QColor("#b477ed") :
+                         state == 2 ? QColor("#ef4444") : QColor();
+    muteBtn_->setIcon(tintedIcon(state ? QStringLiteral(":/icons/volume-x.svg")
+                                       : QStringLiteral(":/icons/volume.svg"),
+                                muteBtn_->iconSize().width(), state == 1, color));
+    muteBtn_->setToolTip(T("Tip.MuteDual").arg(
+        T(localMuted ? "Audio.StateMuted" : "Audio.StateOn"),
+        T(programMuted ? "Audio.StateMuted" : "Audio.StateOn")));
 }
 
 void PlaylistDock::updateNowPlayingTitle() {
@@ -3367,8 +3411,7 @@ void PlaylistDock::onTick() {
     // The countdown to a scheduled start lives in the same line as "up next".
     if (library_.active().scheduledStartMs >= 0) updateNowPlaying();
     updateTransportIcons();
-    if (muteBtn_ && controller_.isBound() && muteBtn_->isChecked() == controller_.monitoringEnabled())
-        updateMuteButton();
+    if (muteBtn_) updateMuteButton();
     else updateVolume();
     snapshotPlayback();
 
