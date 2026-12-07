@@ -138,25 +138,33 @@ QString T(const char* key) { return QString::fromUtf8(obs_module_text(key)); }
 constexpr int kIconPx = pld::style::kIconPx;
 constexpr int kButtonPx = pld::style::kButtonPx;
 
+// Keep toolbar glyphs on whole logical pixels. The buttons are 28 px
+// squares; odd icon sizes leave a half-pixel margin on both sides and can be
+// rounded differently by Qt's platform style. Round only the raster size up,
+// preserving each glyph's relative size while making its placement symmetric.
+int evenToolbarIconSize(int size) {
+    return size + (size & 1);
+}
+
 // Match the visible extent of the unmodified refresh SVG. The transport
 // glyphs intentionally have larger intrinsic padding than outline icons.
 int toolbarIconSize(const QString& resource) {
-    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return kIconPx;
+    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return evenToolbarIconSize(kIconPx);
     if (resource.endsWith(QStringLiteral("/skip-back.svg")) ||
         resource.endsWith(QStringLiteral("/skip-forward.svg")) ||
-        resource.endsWith(QStringLiteral("/pause.svg"))) return 24;
-    if (resource.endsWith(QStringLiteral("/stop.svg"))) return 26;
-    if (resource.endsWith(QStringLiteral("/play.svg"))) return 22;
+        resource.endsWith(QStringLiteral("/pause.svg"))) return evenToolbarIconSize(24);
+    if (resource.endsWith(QStringLiteral("/stop.svg"))) return evenToolbarIconSize(26);
+    if (resource.endsWith(QStringLiteral("/play.svg"))) return evenToolbarIconSize(22);
     if (resource.endsWith(QStringLiteral("/volume.svg")) ||
-        resource.endsWith(QStringLiteral("/volume-x.svg"))) return 19;
-    if (resource.endsWith(QStringLiteral("/save.svg"))) return 19;
+        resource.endsWith(QStringLiteral("/volume-x.svg"))) return evenToolbarIconSize(19);
+    if (resource.endsWith(QStringLiteral("/save.svg"))) return evenToolbarIconSize(19);
     if (resource.endsWith(QStringLiteral("/folder-open.svg")) ||
-        resource.endsWith(QStringLiteral("/search.svg"))) return 20;
-    if (resource.endsWith(QStringLiteral("/library.svg"))) return 19;
+        resource.endsWith(QStringLiteral("/search.svg"))) return evenToolbarIconSize(20);
+    if (resource.endsWith(QStringLiteral("/library.svg"))) return evenToolbarIconSize(19);
     if (resource.endsWith(QStringLiteral("/chevron-up.svg")) ||
-        resource.endsWith(QStringLiteral("/chevron-down.svg"))) return 24;
-    if (resource.startsWith(QStringLiteral("<svg"))) return 17;
-    return kIconPx;
+        resource.endsWith(QStringLiteral("/chevron-down.svg"))) return evenToolbarIconSize(24);
+    if (resource.startsWith(QStringLiteral("<svg"))) return evenToolbarIconSize(17);
+    return evenToolbarIconSize(kIconPx);
 }
 
 // Timings, named rather than sprinkled through the file as bare numbers.
