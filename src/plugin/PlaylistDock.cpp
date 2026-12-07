@@ -132,6 +132,20 @@ const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-dec
 // Localized string lookup (falls back to the key if a translation is missing).
 QString T(const char* key) { return QString::fromUtf8(obs_module_text(key)); }
 
+// Shift one toolbar row without changing its parent card geometry or
+// touching the lower action row. The right edge remains anchored; the
+// available stretch area grows by the same amount as the leftward offset.
+class LeftShiftHBoxLayout final : public QHBoxLayout {
+public:
+    explicit LeftShiftHBoxLayout(int offset) : offset_(offset) {}
+    void setGeometry(const QRect& rect) override {
+        QHBoxLayout::setGeometry(rect.adjusted(-offset_, 0, 0, 0));
+    }
+private:
+    int offset_;
+};
+
+
 // Toolbar metrics, in logical pixels. The glyph matches what tintedIcon()
 // rasterizes; the square keeps a row of icon-only buttons as narrow as the dock
 // allows while staying a comfortable click target.
@@ -1328,7 +1342,7 @@ void PlaylistDock::buildUi() {
     upNext->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     upNext_ = upNext;
 
-    auto* trRow = new QHBoxLayout();
+    auto* trRow = new LeftShiftHBoxLayout(6);
     trRow->setContentsMargins(0, 0, 0, 0);
     trRow->setSpacing(1);
     auto* prevBtn = mk(":/icons/skip-back.svg", T("Btn.Prev"), T("Tip.Prev"));
