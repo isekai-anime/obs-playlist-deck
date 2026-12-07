@@ -631,16 +631,28 @@ PlaylistDock::PlaylistDock(QWidget* parent) : QWidget(parent) {
     buildUi();
 
     controller_.setOnMediaEnded([this]() {
-        QMetaObject::invokeMethod(this, "onMediaEnded", Qt::QueuedConnection);
+        const auto generation = controller_.bindingGeneration();
+        QMetaObject::invokeMethod(this, [this, generation]() {
+            if (!obsShutdown_ && generation == controller_.bindingGeneration()) onMediaEnded();
+        }, Qt::QueuedConnection);
     });
     controller_.setOnMediaStarted([this]() {
-        QMetaObject::invokeMethod(this, "onMediaStarted", Qt::QueuedConnection);
+        const auto generation = controller_.bindingGeneration();
+        QMetaObject::invokeMethod(this, [this, generation]() {
+            if (!obsShutdown_ && generation == controller_.bindingGeneration()) onMediaStarted();
+        }, Qt::QueuedConnection);
     });
     controller_.setOnDeactivated([this]() {
-        QMetaObject::invokeMethod(this, "onSourceDeactivated", Qt::QueuedConnection);
+        const auto generation = controller_.bindingGeneration();
+        QMetaObject::invokeMethod(this, [this, generation]() {
+            if (!obsShutdown_ && generation == controller_.bindingGeneration()) onSourceDeactivated();
+        }, Qt::QueuedConnection);
     });
     controller_.setOnMuteChanged([this](bool muted) {
-        QMetaObject::invokeMethod(this, "onMuteChanged", Qt::QueuedConnection, Q_ARG(bool, muted));
+        const auto generation = controller_.bindingGeneration();
+        QMetaObject::invokeMethod(this, [this, generation, muted]() {
+            if (!obsShutdown_ && generation == controller_.bindingGeneration()) onMuteChanged(muted);
+        }, Qt::QueuedConnection);
     });
 
     uiTimer_ = new QTimer(this);
@@ -832,11 +844,11 @@ void PlaylistDock::shutdown() {
     else
         blog(LOG_ERROR, "[obs-playlist-deck] library save failed during shutdown");
     unregisterHotkeys();
+    controller_.unbind();
     controller_.setOnMediaEnded(nullptr);
     controller_.setOnMediaStarted(nullptr);
     controller_.setOnDeactivated(nullptr);
     controller_.setOnMuteChanged(nullptr);
-    controller_.unbind();
     // Stop the worker threads while there is still an event loop to stop them
     // with, and wait: a thread still running into OBS's teardown is the crash
     // this replaced.
@@ -849,6 +861,7 @@ void PlaylistDock::releaseSource() {
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     engine_.cancelQueuedNext();
     engine_.cancelStage(); // a staged clip must not outlive the source it was for
+    stagePauseWanted_ = false;
     // Keep the user's choice across the collection swap so it is restored when
     // they switch back to the collection that owns this source.
     if (controller_.isBound()) settings_.source = QString::fromStdString(controller_.boundName());
@@ -2040,7 +2053,7 @@ void PlaylistDock::onMediaStarted() {
 }
 
 void PlaylistDock::onMediaEnded() {
-    if (obsShutdown_) return;
+    if (obsShutdown_ || !controller_.isBound()) return;
     const auto result = engine_.mediaEnded();
     if (result.outcome == pld::PlaybackOutcome::Nothing) return;
     if (result.outcome != pld::PlaybackOutcome::Nothing) {
@@ -3527,6 +3540,9 @@ void PlaylistDock::onSourceChanged(int) {
     const QString name = sourceCombo_->currentData().toString();
     if (name.isEmpty()) {
         recordPlayback();
+        engine_.cancelStage();
+        engine_.cancelQueuedNext();
+        stagePauseWanted_ = false;
         controller_.unbind();
         if (!refreshing_) {
             settings_.source.clear();
