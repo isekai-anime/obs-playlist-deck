@@ -1576,24 +1576,35 @@ void PlaylistDock::buildUi() {
     connect(undoBtn_, &QPushButton::clicked, this, &PlaylistDock::onUndo);
     connect(playSelBtn, &QPushButton::clicked, this, [this]() {
         if (obsShutdown_ || !list_) return;
-        const QModelIndex selected = list_->currentIndex();
+        const auto rows = selectedRows();
+        const QModelIndex focus = list_->currentIndex();
+        // A single highlighted row wins even when Qt retains another focus row.
+        const int selected = rows.size() == 1 ? rows.front() :
+            (focus.isValid() ? focus.row() : -1);
         const auto* current = playlist_.current();
-        // Resume only the actual loaded playlist item. A different selection
-        // still starts its own file; explicit list playback is unchanged.
-        if (current && (!selected.isValid() || selected.row() == playlist_.currentIndex()) &&
-            controller_.isBound()) {
+        bool matches = false;
+        if (current && controller_.isBound() &&
+            (selected < 0 || selected == playlist_.currentIndex())) {
             const QString loaded = QString::fromStdString(controller_.currentFile());
-            if (!loaded.isEmpty() &&
+            matches = !loaded.isEmpty() &&
                 QDir::cleanPath(loaded).compare(QDir::cleanPath(QString::fromStdString(current->path)),
-                                                Qt::CaseInsensitive) == 0) {
-                if (controller_.isPaused()) {
-                    onTogglePlayPause();
-                    return;
-                }
-                if (controller_.isPlaying()) return;
-            }
+                                                Qt::CaseInsensitive) == 0;
         }
-        onPlaySelected();
+        using State = pld::TransportMediaState;
+        using Action = pld::TransportPlayAction;
+        const State state = controller_.isPaused() ? State::Paused :
+            controller_.isPlaying() ? State::Playing :
+            controller_.showingUnfinishedClip() ? State::Opening : State::Other;
+        const auto action = pld::transportPlayAction(selected, playlist_.currentIndex(), matches, state);
+        if (action == Action::Start) {
+            playIndex(selected);
+        } else if (action == Action::Resume) {
+            // Resume explicitly, never toggle based on a second state sample.
+            recordPlayback(true);
+            controller_.play();
+            updateTransportIcons();
+            QTimer::singleShot(kDurationRetryMs, this, [this]() { updateTransportIcons(); });
+        }
     });
     connect(prevBtn, &QPushButton::clicked, this, &PlaylistDock::onPrev);
     connect(playPauseBtn_, &QPushButton::clicked, this, &PlaylistDock::onTogglePlayPause);
