@@ -154,6 +154,21 @@ constexpr int kButtonPx = pld::style::kButtonPx;
 
 // Match the visible extent of the unmodified refresh SVG. The transport
 // glyphs intentionally have larger intrinsic padding than outline icons.
+int toolbarOpticalOffsetX(const QString& resource) {
+    // These lower-row glyphs have visually right-heavy artwork inside their
+    // 24x24 viewBox. Keep the 28px button cells in place and compensate only
+    // the rendered artwork, leaving the first two lower-row icons untouched.
+    if (resource.endsWith(QStringLiteral("/settings.svg")) ||
+        resource.endsWith(QStringLiteral("/search.svg")) ||
+        resource.endsWith(QStringLiteral("/refresh.svg")) ||
+        resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6")) ||
+        resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22")) ||
+        resource.contains(QStringLiteral("M4 10 V5 H20"))) {
+        return -1;
+    }
+    return 0;
+}
+
 int toolbarIconSize(const QString& resource) {
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return kIconPx;
     if (resource.endsWith(QStringLiteral("/skip-back.svg")) ||
@@ -920,6 +935,9 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
     pm.fill(Qt::transparent);
     {
         QPainter p(&pm);
+        const int opticalOffsetX = toolbarOpticalOffsetX(resource);
+        if (opticalOffsetX != 0)
+            p.translate(opticalOffsetX * dpr, 0);
         renderer.render(&p);
     }
     {
