@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QHash>
+#include <QCursor>
 #include <QElapsedTimer>
 #include <QIcon>
 #include <QList>
@@ -363,6 +364,10 @@ private:
 
     // Every icon button, so a theme switch can re-tint all of them, paired with
     // the resource each one draws.
+    void clearResizeHover();
+    QPointer<QWidget> resizeHoverWidget_;
+    QCursor resizeHoverOldCursor_;
+    bool resizeHoverHadCursor_ = false;
     QList<QPair<QPointer<QPushButton>, QString>> iconButtons_;
     mutable QHash<QString, QIcon> iconCache_;
 
