@@ -89,6 +89,20 @@ QString sheet(const QPalette& pal) {
 }
 #pldRoot QComboBox:focus { border: 1px solid %1; }
 
+#pldRoot QComboBox#pldPlaylistPicker,
+#pldRoot QComboBox#pldSourcePicker,
+#pldRoot QLineEdit#pldSearchEdit {
+    padding-top: 2px;
+    padding-bottom: 2px;
+    padding-left: 6px;
+    padding-right: 6px;
+}
+#pldRoot QComboBox#pldPlaylistPicker::drop-down,
+#pldRoot QComboBox#pldSourcePicker::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+}
+
 #pldList {
     border: 1px solid %6;
     border-radius: %5px;
