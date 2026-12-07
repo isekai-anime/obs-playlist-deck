@@ -191,11 +191,33 @@ TEST_CASE("watch folder and scheduled start are per playlist, and announced") {
 
 // NF-8. Stopping is not enough on its own: a stopped media source holds its
 // last frame on air.
+TEST_CASE("undo restores edits without restoring the historical playback cursor") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto body = bodyOf(dock, "void PlaylistDock::applyHistoryState");
+    REQUIRE_FALSE(body.empty());
+    CHECK(body.find("restoreEditedItems(") != std::string::npos);
+    CHECK(body.find("playlist_.setCurrent(") == std::string::npos);
+    CHECK(body.find("engine_.stop()") != std::string::npos);
+}
+
+TEST_CASE("replacing a playlist cancels old pending playback before installing new items") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    for (const char* signature : {"void PlaylistDock::activateLibraryEntry", "bool PlaylistDock::loadPlaylistFile"}) {
+        const auto body = bodyOf(dock, signature);
+        REQUIRE_FALSE(body.empty());
+        const auto replace = body.find("playlist_.setItems(");
+        REQUIRE(replace != std::string::npos);
+        CHECK(body.find("engine_.cancelStage()") < replace);
+        CHECK(body.find("engine_.cancelQueuedNext()") < replace);
+        CHECK(body.find("stagePauseWanted_ = false") < replace);
+    }
+}
+
 TEST_CASE("panic stops and cuts away") {
     const std::string dock = readSource("src/plugin/PlaylistDock.cpp");
     const std::string body = bodyOf(dock, "void PlaylistDock::onPanic()");
     REQUIRE_FALSE(body.empty());
-    CHECK(body.find("controller_.stop()") != std::string::npos);
+    CHECK(body.find("engine_.stop()") != std::string::npos);
     CHECK(body.find("obs_frontend_set_current_scene") != std::string::npos);
     CHECK(body.find("obs_source_release(scene)") != std::string::npos);
     // Without a scene configured it still stops, and says why nothing else
@@ -578,8 +600,12 @@ TEST_CASE("Up and Down record the undo step first and tell the engine") {
     }
     // Panic and a released source forget a staged clip instead of leaving it to
     // load later.
-    CHECK(bodyOf(dock, "void PlaylistDock::onPanic()").find("engine_.cancelStage()") !=
+    CHECK(bodyOf(dock, "void PlaylistDock::onPanic()").find("engine_.stop()") !=
           std::string::npos);
+    const auto stop = bodyOf(readSource("src/core/PlaybackEngine.cpp"), "void PlaybackEngine::stop()");
+    REQUIRE_FALSE(stop.empty());
+    CHECK(stop.find("cancelStage()") != std::string::npos);
+    CHECK(stop.find("transport_.stop()") != std::string::npos);
     CHECK(bodyOf(dock, "void PlaylistDock::releaseSource()").find("engine_.cancelStage()") !=
           std::string::npos);
 }
