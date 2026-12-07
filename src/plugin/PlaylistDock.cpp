@@ -435,10 +435,12 @@ protected:
         p.setFont(font());
         p.setPen(pld::style::accent(palette()));
         const QRect r = contentsRect();
-        const int baseline = r.top() + (r.height() - fontMetrics().height()) / 2 + fontMetrics().ascent();
+        const QFontMetrics metrics = fontMetrics();
+        const int baseline = r.top() + (r.height() - metrics.height()) / 2 + metrics.ascent();
+        const int width = metrics.horizontalAdvance(text());
         p.drawText(r.left() - offset_, baseline, text());
-        if (overflow() > 0)
-            p.drawText(r.left() - offset_ + cycleWidth(), baseline, text());
+        if (width > r.width())
+            p.drawText(r.left() - offset_ + width + 32, baseline, text());
     }
     void resizeEvent(QResizeEvent* e) override {
         QLabel::resizeEvent(e);
@@ -463,8 +465,10 @@ private:
             timer_.start(2000); // Hold the title before starting or resuming the continuous loop.
     }
     void advance() {
-        if (!playing_ || !isVisible() || overflow() <= 0) return;
-        offset_ = (offset_ + 1) % cycleWidth();
+        if (!playing_ || !isVisible()) return;
+        const int width = fontMetrics().horizontalAdvance(text());
+        if (width <= contentsRect().width()) return;
+        offset_ = (offset_ + 1) % (width + 32);
         update();
         timer_.start(33);
     }
@@ -886,6 +890,8 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
     }
     pm.setDevicePixelRatio(dpr);
     const QIcon icon(pm);
+    // Bound theme/DPI variants; existing buttons retain their own QIcon copies.
+    if (iconCache_.size() >= 256) iconCache_.clear();
     iconCache_.insert(key, icon);
     return icon;
 }
@@ -893,6 +899,7 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
 void PlaylistDock::retintIcons() {
     lastTransportState_ = -1; // force the transport glyph to be re-tinted too
     lastMuteState_ = -1;
+    iconCache_.clear();
     // OBS 31 switches theme without restarting. Icons tinted once at build time
     // stayed dark-on-dark (or light-on-light) from that moment on.
     for (const auto& entry : iconButtons_) {
@@ -1773,8 +1780,10 @@ void PlaylistDock::updateTransportIcons() {
         playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg"), playPauseBtn_->iconSize().width(), paused));
         playPauseBtn_->setToolTip(paused ? T("Tip.ResumePlayback") : T("Tip.Pause"));
     }
-    const QSignalBlocker blocker(playPauseBtn_);
-    if (playPauseBtn_->isChecked() != paused) playPauseBtn_->setChecked(paused);
+    if (playPauseBtn_->isChecked() != paused) {
+        const QSignalBlocker blocker(playPauseBtn_);
+        playPauseBtn_->setChecked(paused);
+    }
 }
 
 void PlaylistDock::updateVolume() {
@@ -1784,8 +1793,10 @@ void PlaylistDock::updateVolume() {
     if (volume_->isSliderDown()) return;
     const float gain = bound ? controller_.volume() : 0.0f;
     const int value = qRound(qBound(0.0f, gain, 1.0f) * 100.0f);
-    const QSignalBlocker blocker(volume_);
-    if (volume_->value() != value) volume_->setValue(value);
+    if (volume_->value() != value) {
+        const QSignalBlocker blocker(volume_);
+        volume_->setValue(value);
+    }
     const QString tip = QString::number(qRound(gain * 100.0f)) + QStringLiteral("%");
     if (volume_->toolTip() != tip) volume_->setToolTip(tip);
 }
@@ -1796,10 +1807,12 @@ void PlaylistDock::updateMuteButton() {
     const bool localMuted = bound && !controller_.monitoringEnabled();
     const bool programMuted = bound && controller_.isMuted();
     const int state = (localMuted ? 1 : 0) | (programMuted ? 2 : 0);
-    muteBtn_->setEnabled(bound);
+    if (muteBtn_->isEnabled() != bound) muteBtn_->setEnabled(bound);
     updateVolume();
-    const QSignalBlocker blocker(muteBtn_);
-    muteBtn_->setChecked(localMuted);
+    if (muteBtn_->isChecked() != localMuted) {
+        const QSignalBlocker blocker(muteBtn_);
+        muteBtn_->setChecked(localMuted);
+    }
     if (lastMuteState_ == state) return;
     lastMuteState_ = state;
     const QColor color = state == 3 ? QColor("#b477ed") :
@@ -3383,8 +3396,8 @@ void PlaylistDock::onTick() {
         }
     }
     if (!isVisible()) return;
-    updateNowPlayingTitle();
     checkSchedule();
+    if (library_.active().scheduledStartMs < 0) updateNowPlayingTitle();
     // Only show progress for a clip this session has actually selected. Without
     // this, on startup the bound media source still holds the file from the
     // previous session and the counter would show that stale clip even though
