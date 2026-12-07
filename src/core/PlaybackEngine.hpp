@@ -70,6 +70,8 @@ public:
 
     // Explicit requests.
     PlaybackResult play(int index);
+    void stop();
+    void resumeAfterStop() { manuallyStopped_ = false; }
     PlaybackResult next();
     PlaybackResult prev();
     bool queueNext(int index);
@@ -146,6 +148,7 @@ private:
     // True from the moment a file is handed to the source until that source
     // says it started playing it.
     bool awaitingStart_ = false;
+    bool manuallyStopped_ = false;
     // When the source was last handed a file (-1: never), on the nowMs_ clock.
     long long handoverMs_ = -1;
     std::function<long long()> nowMs_;
