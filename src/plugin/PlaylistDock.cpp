@@ -857,8 +857,8 @@ void PlaylistDock::clearStalePluginFile() {
 
 // ---- Icons ---------------------------------------------------------------
 
-QIcon PlaylistDock::tintedIcon(const QString& resource, int logical) const {
-    const QColor c = resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active"))
+QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active) const {
+    const QColor c = active || (resource.startsWith(QStringLiteral("<svg")) && resource.contains(QStringLiteral("data-active")))
         ? pld::style::accent(palette()) : palette().color(QPalette::ButtonText);
     // Rasterizing an SVG twice per button is not free, and a theme switch
     // re-tints every one of them: cache by resource and ink colour.
@@ -1539,7 +1539,7 @@ void PlaylistDock::buildUi() {
     connect(playPauseBtn_, &QPushButton::clicked, this, &PlaylistDock::onTogglePlayPause);
     connect(stopBtn, &QPushButton::clicked, this, &PlaylistDock::onStop);
     connect(nextBtn, &QPushButton::clicked, this, &PlaylistDock::onNext);
-    connect(muteBtn_, &QPushButton::clicked, this, &PlaylistDock::onToggleMute);
+    connect(muteBtn_, &QPushButton::clicked, this, &PlaylistDock::onToggleMonitoring);
     connect(saveBtn, &QPushButton::clicked, this, &PlaylistDock::onSavePlaylist);
     connect(openBtn, &QPushButton::clicked, this, &PlaylistDock::onOpenPlaylist);
 
@@ -1735,7 +1735,7 @@ void PlaylistDock::updateTransportIcons() {
     const int state = paused ? 1 : 0;
     if (state != lastTransportState_) {
         lastTransportState_ = state;
-        playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg"), playPauseBtn_->iconSize().width()));
+        playPauseBtn_->setIcon(tintedIcon(QStringLiteral(":/icons/pause.svg"), playPauseBtn_->iconSize().width(), paused));
         playPauseBtn_->setToolTip(paused ? T("Tip.ResumePlayback") : T("Tip.Pause"));
     }
     const QSignalBlocker blocker(playPauseBtn_);
@@ -1758,12 +1758,14 @@ void PlaylistDock::updateVolume() {
 void PlaylistDock::updateMuteButton() {
     if (!muteBtn_) return;
     const bool bound = controller_.isBound();
-    const bool muted = bound && controller_.isMuted();
+    const bool muted = bound && !controller_.monitoringEnabled();
     muteBtn_->setEnabled(bound);
     updateVolume();
+    const QSignalBlocker blocker(muteBtn_);
     muteBtn_->setChecked(muted);
     muteBtn_->setIcon(tintedIcon(muted ? QStringLiteral(":/icons/volume-x.svg")
-                                       : QStringLiteral(":/icons/volume.svg"), muteBtn_->iconSize().width()));
+                                       : QStringLiteral(":/icons/volume.svg"), muteBtn_->iconSize().width(), muted));
+    muteBtn_->setToolTip(T(muted ? "Tip.MonitorOn" : "Tip.MonitorOff"));
 }
 
 void PlaylistDock::updateNowPlayingTitle() {
@@ -2825,6 +2827,18 @@ void PlaylistDock::onStop() {
     updateTransportIcons();
 }
 
+void PlaylistDock::onToggleMonitoring() {
+    if (!controller_.isBound()) return;
+    const bool requested = !controller_.monitoringEnabled();
+    controller_.setMonitoringEnabled(requested);
+    const bool actual = controller_.monitoringEnabled();
+    updateMuteButton();
+    blog(actual == requested ? LOG_INFO : LOG_WARNING,
+         "[obs-playlist-deck] monitor source='%s' requested=%d actual=%d",
+         controller_.boundName().c_str(), int(requested), int(actual));
+    if (actual != requested) setStatus(T("Status.MonitorFailed"), StatusKind::Error);
+}
+
 void PlaylistDock::onToggleMute() {
     if (!controller_.isBound()) {
         setStatus(T("Status.NoSourceConfigured"), StatusKind::Error);
@@ -3353,7 +3367,9 @@ void PlaylistDock::onTick() {
     // The countdown to a scheduled start lives in the same line as "up next".
     if (library_.active().scheduledStartMs >= 0) updateNowPlaying();
     updateTransportIcons();
-    updateVolume();
+    if (muteBtn_ && controller_.isBound() && muteBtn_->isChecked() == controller_.monitoringEnabled())
+        updateMuteButton();
+    else updateVolume();
     snapshotPlayback();
 
     // Remote clients follow playback through this event instead of polling.
