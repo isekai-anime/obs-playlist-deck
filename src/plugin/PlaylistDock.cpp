@@ -1457,7 +1457,7 @@ void PlaylistDock::buildUi() {
 
     // ---- Ops toolbar, attached under the thing it edits --------------------
     auto* opsRow = new QHBoxLayout();
-    opsRow->setSpacing(0);
+    opsRow->setSpacing(1);
     opsRow->setContentsMargins(1, 0, 7, 0);
     auto* addBtn = mk(":/icons/plus.svg", T("Btn.Add"), T("Tip.Add"));
     auto* rmBtn = mk(":/icons/minus.svg", T("Btn.Remove"), T("Tip.Remove"));
