@@ -121,6 +121,28 @@ LRESULT CALLBACK deckCursorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         RemoveWindowSubclass(hwnd, deckCursorProc, id);
         return DefSubclassProc(hwnd, msg, wp, lp);
     }
+    // The custom translucent title bar can leave the entire frame HTCLIENT.
+    // Restore native resize hit testing on the actual outer window edges.
+    if (msg == WM_NCHITTEST && GetPropW(hwnd, kDeckSnapProperty) && !IsZoomed(hwnd)) {
+        RECT r{};
+        if (GetWindowRect(hwnd, &r)) {
+            const int x = static_cast<short>(LOWORD(lp));
+            const int y = static_cast<short>(HIWORD(lp));
+            const int edge = qMax(4, MulDiv(5, GetDpiForWindow(hwnd), 96));
+            if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+                const bool l = x < r.left + edge, rr = x >= r.right - edge;
+                const bool t = y < r.top + edge, b = y >= r.bottom - edge;
+                if (l && t) return HTTOPLEFT;
+                if (rr && t) return HTTOPRIGHT;
+                if (l && b) return HTBOTTOMLEFT;
+                if (rr && b) return HTBOTTOMRIGHT;
+                if (l) return HTLEFT;
+                if (rr) return HTRIGHT;
+                if (t) return HTTOP;
+                if (b) return HTBOTTOM;
+            }
+        }
+    }
     if (msg == WM_SETCURSOR && reinterpret_cast<HWND>(wp) == hwnd &&
         GetPropW(hwnd, kDeckSnapProperty)) {
         LPCWSTR cursor = nullptr;
@@ -946,6 +968,20 @@ void PlaylistDock::changeEvent(QEvent* event) {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+#ifdef Q_OS_WIN
+    if (!obsShutdown_ && watched == parentWidget() &&
+        (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show)) {
+        auto* dock = qobject_cast<QDockWidget*>(watched);
+        if (dock && dock->isFloating() && dock->isWindow()) {
+            QTimer::singleShot(0, this, [this, guarded = QPointer<QDockWidget>(dock)]() {
+                if (obsShutdown_ || !guarded || !guarded->isFloating() || !guarded->isWindow()) return;
+                const HWND hwnd = reinterpret_cast<HWND>(guarded->winId());
+                SetPropW(hwnd, kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+                SetWindowSubclass(hwnd, deckCursorProc, kDeckCursorSubclass, 0);
+            });
+        }
+    }
+#endif
     // No background enumeration: only react to interactive floating-dock geometry.
     if (!obsShutdown_ && !snappingDock_ && watched == parentWidget() &&
         (event->type() == QEvent::Move || event->type() == QEvent::Resize) &&
@@ -1136,7 +1172,7 @@ void PlaylistDock::buildUi() {
     // stingers. The picker is one row; everything else about a playlist lives
     // behind its menu, so a narrow dock does not grow a panel for it.
     auto* libRow = new QHBoxLayout();
-    libRow->setContentsMargins(4, 3, 4, 0);
+    libRow->setContentsMargins(4, 4, 4, 0);
     libRow->setSpacing(5);
     libRow->addWidget(inlineLabel(T("Section.Playlists")), 0, Qt::AlignVCenter);
     playlistCombo_ = new QComboBox();
@@ -1367,14 +1403,13 @@ void PlaylistDock::buildUi() {
     totals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     totals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     totalsLabel_ = totals;
-    auto* selectedTotals = new ElidedLabel();
-    selectedTotals->setAutoToolTip(true);
-    selectedTotals->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto* selectedTotals = new QLabel();
+    selectedTotals->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     selectedTotals->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     selectedTotalsLabel_ = selectedTotals;
     opsRow->addWidget(selectedTotalsLabel_);
-    opsRow->addSpacing(20);
+    opsRow->addSpacing(12);
     opsRow->addWidget(totalsLabel_);
     col->addLayout(opsRow);
     connect(list_->selectionModel(), &QItemSelectionModel::selectionChanged,
