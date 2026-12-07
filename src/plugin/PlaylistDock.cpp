@@ -1329,7 +1329,7 @@ void PlaylistDock::buildUi() {
     upNext_ = upNext;
 
     auto* trRow = new QHBoxLayout();
-    trRow->setContentsMargins(0, 0, 0, 0);
+    trRow->setContentsMargins(-6, 0, 6, 0);
     trRow->setSpacing(1);
     auto* prevBtn = mk(":/icons/skip-back.svg", T("Btn.Prev"), T("Tip.Prev"));
     playPauseBtn_ = mk(":/icons/pause.svg", T("Btn.Pause"), T("Tip.Pause"));
