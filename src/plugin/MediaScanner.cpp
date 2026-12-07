@@ -4,6 +4,7 @@
 
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <obs-module.h>
 
 namespace {
 // Results are flushed either when this many have piled up or when this long has
@@ -33,7 +34,9 @@ void ScanWorker::scan(const QStringList& paths, quint64 generation, bool probeDu
         r.path = path;
         r.exists = QFileInfo::exists(path);
         // Probing a file that is not there wakes FFmpeg up for nothing.
-        if (probeDurations && r.exists) r.durationMs = pld::probeDurationMs(path.toStdString());
+        if (probeDurations && r.exists)
+            r.durationMs = pld::probeDurationMs(path.toStdString(), [this, generation]() { return stale(generation); });
+        if (stale(generation)) return;
         batch.append(r);
         if (batch.size() >= kBatchSize || since.elapsed() >= kBatchIntervalMs) flush();
     }
@@ -88,6 +91,7 @@ void MediaScanner::shutdown() {
         // while; wait long enough to collect the thread in practice, and give
         // up rather than hanging OBS's shutdown if it does not come back.
         if (!thread_->wait(5000)) {
+            blog(LOG_ERROR, "[obs-playlist-deck] scanner did not honor cancellation; forced termination fallback");
             thread_->terminate();
             thread_->wait(1000);
         }
