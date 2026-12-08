@@ -167,8 +167,9 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
     // Per-glyph optical corrections measured from the R51 toolbar screenshot.
     // Button cells and row spacing stay fixed; only SVG artwork is translated.
     if (resource.endsWith(QStringLiteral("/folder-open.svg"))) return -1.0;
-    if (resource.endsWith(QStringLiteral("/settings.svg")) ||
-        resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
+    // Settings and search SVGs already have asymmetric paths inside their
+    // 24px viewBox. Do not shift the 20px raster canvas: doing so clips the
+    // gear's left teeth and makes the magnifier visibly left-heavy.
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
     if (isLoopModeIcon(resource)) return -0.8;
