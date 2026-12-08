@@ -151,6 +151,7 @@ private:
 // allows while staying a comfortable click target.
 constexpr int kIconPx = pld::style::kIconPx;
 constexpr int kButtonPx = pld::style::kButtonPx;
+constexpr int kLoopArtworkPx = 17;
 
 // Match the visible extent of the unmodified refresh SVG. The transport
 // glyphs intentionally have larger intrinsic padding than outline icons.
@@ -948,9 +949,10 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
             // The Loop art is 17 logical px, but its QIcon canvas is the full
             // 28px button cell. Keeping the artwork inside this larger canvas
             // prevents the left-shift from clipping its first arrowhead.
-            const qreal inset = (logical - kIconPx) / 2.0;
+            const qreal inset = (logical - kLoopArtworkPx) / 2.0;
             const qreal x = inset + toolbarOpticalOffsetX(resource);
-            const QRectF target(x * dpr, inset * dpr, kIconPx * dpr, kIconPx * dpr);
+            const QRectF target(x * dpr, inset * dpr,
+                                kLoopArtworkPx * dpr, kLoopArtworkPx * dpr);
             renderer.render(&p, target);
         } else {
             const int opticalOffsetX = toolbarOpticalOffsetX(resource);
