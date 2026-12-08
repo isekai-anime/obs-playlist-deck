@@ -3109,16 +3109,16 @@
       "ko-KR": "Copy selected items"
     },
     "Menu.PasteItems": {
-      "en-US": "Paste items",
-      "it-IT": "Paste items",
-      "es-ES": "Paste items",
-      "fr-FR": "Paste items",
-      "de-DE": "Paste items",
-      "pt-BR": "Paste items",
-      "ru-RU": "Paste items",
-      "zh-CN": "Paste items",
-      "ja-JP": "項目を貼り付け",
-      "ko-KR": "Paste items"
+      "en-US": "Paste at end",
+      "it-IT": "Paste at end",
+      "es-ES": "Paste at end",
+      "fr-FR": "Paste at end",
+      "de-DE": "Paste at end",
+      "pt-BR": "Paste at end",
+      "ru-RU": "Paste at end",
+      "zh-CN": "Paste at end",
+      "ja-JP": "末尾に貼り付け",
+      "ko-KR": "Paste at end"
     },
     "Menu.RemoveMissingItems": {
       "en-US": "Remove missing file entries",
@@ -3133,16 +3133,16 @@
       "ko-KR": "Remove missing file entries"
     },
     "Menu.SortModified": {
-      "en-US": "File modification date (oldest first)",
-      "it-IT": "File modification date (oldest first)",
-      "es-ES": "File modification date (oldest first)",
-      "fr-FR": "File modification date (oldest first)",
-      "de-DE": "File modification date (oldest first)",
-      "pt-BR": "File modification date (oldest first)",
-      "ru-RU": "File modification date (oldest first)",
-      "zh-CN": "File modification date (oldest first)",
-      "ja-JP": "ファイル更新日時順（古い順）",
-      "ko-KR": "File modification date (oldest first)"
+      "en-US": "File modification date",
+      "it-IT": "File modification date",
+      "es-ES": "File modification date",
+      "fr-FR": "File modification date",
+      "de-DE": "File modification date",
+      "pt-BR": "File modification date",
+      "ru-RU": "File modification date",
+      "zh-CN": "File modification date",
+      "ja-JP": "ファイル更新日時順",
+      "ko-KR": "File modification date"
     },
     "Tip.MonitorOn": {
       "en-US": "Enable audio monitoring",
