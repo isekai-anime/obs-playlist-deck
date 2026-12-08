@@ -523,6 +523,14 @@ private:
     bool playing_ = false;
 };
 
+// Compensate for the measured PotPlayer/Qt glyph-height difference without
+// changing the stored point size or the search field's font.
+QFont playlistDisplayFont(QFont font) {
+    if (font.pointSizeF() > 0.0)
+        font.setPointSizeF(font.pointSizeF() * 1.12);
+    return font;
+}
+
 class ItemDelegate : public QStyledItemDelegate {
 public:
     ItemDelegate(const QFont& font, QObject* parent) : QStyledItemDelegate(parent), font_(font) {}
@@ -1498,10 +1506,11 @@ void PlaylistDock::buildUi() {
     list_->setStyleSheet(QStringLiteral("QToolTip { background-color:#F8F8F8; color:#404040; border:1px solid #B0B0B0; }"));
     QFont listFont(settings_.playlistFont, settings_.playlistFontSize);
     listFont.setWeight(QFont::Normal);
-    list_->setFont(listFont);
+    const QFont displayFont = playlistDisplayFont(listFont);
+    list_->setFont(displayFont);
     filterEdit_->setFont(listFont);
     filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
-    list_->setItemDelegate(new ItemDelegate(listFont, list_));
+    list_->setItemDelegate(new ItemDelegate(displayFont, list_));
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setTextElideMode(Qt::ElideRight);
@@ -3916,8 +3925,9 @@ void PlaylistDock::onOpenSettings() {
         QFont f(family, size);
         f.setWeight(QFont::Normal);
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
-        static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
-        list_->setFont(f);
+        const QFont displayFont = playlistDisplayFont(f);
+        static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(displayFont);
+        list_->setFont(displayFont);
         if (filterEdit_) {
             filterEdit_->setFont(f);
             filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
