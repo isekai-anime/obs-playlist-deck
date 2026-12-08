@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ea928700cf1e316fa7b30f9ef280f2c1d046fd7f
+          ref: bee78c7334589b3230134320ccc70a86b4100a1a
           persist-credentials: false
       - name: Configure existing core tests
         run: cmake -B core-test -S . -A x64 -DBUILD_PLUGIN=OFF -DBUILD_TESTS=ON
