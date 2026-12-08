@@ -151,6 +151,48 @@ private:
 };
 
 
+// The profile is the only flexible title-bar column. Its full name never
+// participates in the dock's minimum width; resizing only changes the elision.
+class StreamProfileLabel final : public QLabel {
+public:
+    explicit StreamProfileLabel(QWidget* parent) : QLabel(parent) {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setMinimumWidth(0);
+        setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        setTextFormat(Qt::PlainText);
+        setTextInteractionFlags(Qt::NoTextInteraction);
+    }
+
+    void setProfileName(const QString& name) {
+        if (name_ == name) return;
+        name_ = name;
+        updateElision();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        updateElision();
+    }
+
+    void changeEvent(QEvent* event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange ||
+            event->type() == QEvent::StyleChange)
+            updateElision();
+    }
+
+private:
+    void updateElision() {
+        const QString shown = fontMetrics().elidedText(name_, Qt::ElideRight,
+                                                       qMax(0, contentsRect().width()));
+        if (text() != shown) setText(shown);
+        if (toolTip() != name_) setToolTip(name_);
+    }
+
+    QString name_;
+};
+
 // Toolbar metrics, in logical pixels. The glyph matches what tintedIcon()
 // rasterizes; the square keeps a row of icon-only buttons as narrow as the dock
 // allows while staying a comfortable click target.
@@ -778,14 +820,11 @@ void PlaylistDock::setupFloatingAppearance() {
         row->setSpacing(3);
         auto* title = new QLabel(dock->windowTitle(), bar);
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
-        title->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+        title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         row->addWidget(title);
-        streamProfile_ = new QLabel(bar);
-        streamProfile_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#dddddd; font-size:12px; font-weight:400; background:transparent; }"));
-        streamProfile_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-        row->addWidget(streamProfile_);
-        row->addStretch(1);
+        row->addWidget(streamProfile_.data(), 1);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
@@ -930,7 +969,7 @@ void PlaylistDock::refreshStreamProfile() {
     bfree(raw);
     if (name == QStringLiteral("コナン２") || name == QStringLiteral("コナン2"))
         name = QStringLiteral("コナン");
-    if (streamProfile_->text() != name) streamProfile_->setText(name);
+    static_cast<StreamProfileLabel*>(streamProfile_.data())->setProfileName(name);
 }
 
 void PlaylistDock::frontendLoaded() {
