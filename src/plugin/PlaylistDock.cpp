@@ -181,7 +181,8 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
     if (isLoopModeIcon(resource)) return -2.9;
-    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
+    // Refresh SVG spans its full viewBox; shifting the raster clips the left arrow.
+    if (resource.endsWith(QStringLiteral("/refresh.svg"))) return 0.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
     return 0.0;
