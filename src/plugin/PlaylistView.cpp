@@ -21,6 +21,7 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QFont>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
@@ -62,6 +63,11 @@ PlaylistView::PlaylistView(QWidget* parent) : QListView(parent) {
         const int delta = top < edge ? -(8 + 56*(edge-top)/edge) : bottom < edge ? 8 + 56*(edge-bottom)/edge : 0;
         if (delta) verticalScrollBar()->setValue(verticalScrollBar()->value()+delta);
         internalDropPos_ = pos;
+        viewport()->update();
+    });
+    toastTimer_.setSingleShot(true);
+    connect(&toastTimer_, &QTimer::timeout, this, [this]() {
+        toastMessage_.clear();
         viewport()->update();
     });
     selectedHoverTimer_.setSingleShot(true);
@@ -112,6 +118,12 @@ bool PlaylistView::viewportEvent(QEvent* event) {
         }
     }
     return QListView::viewportEvent(event);
+}
+
+void PlaylistView::showToast(const QString& message) {
+    toastMessage_ = message;
+    toastTimer_.start(3000);
+    viewport()->update();
 }
 
 void PlaylistView::setPlaceholder(const QString& title, const QString& hint) {
@@ -329,7 +341,7 @@ void PlaylistView::keyPressEvent(QKeyEvent* e) {
 void PlaylistView::paintEvent(QPaintEvent* e) {
     QListView::paintEvent(e);
     const bool empty = (model() == nullptr || model()->rowCount() == 0);
-    if (!empty && !dropActive_ && !internalDropActive_) return;
+    if (!empty && !dropActive_ && !internalDropActive_ && toastMessage_.isEmpty()) return;
 
     QPainter p(viewport());
     const QRect r = viewport()->rect();
@@ -348,7 +360,7 @@ void PlaylistView::paintEvent(QPaintEvent* e) {
     }
 
 
-    if (!empty || placeholderTitle_.isEmpty()) return;
+    if (empty && !placeholderTitle_.isEmpty()) {
 
     QFont f = font();
     f.setBold(true);
@@ -361,4 +373,23 @@ void PlaylistView::paintEvent(QPaintEvent* e) {
     p.setFont(f);
     const QRect hintRect(r.left() + 12, titleRect.bottom() + 2, r.width() - 24, 40);
     p.drawText(hintRect, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, placeholderHint_);
+    }
+
+    // Paint directly over the viewport: no widget, layout change or mouse interception.
+    if (!toastMessage_.isEmpty() && r.width() > 24 && r.height() > 32) {
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setFont(font());
+        const QFontMetrics fm(p.font());
+        const int w = qMin(r.width() - 16, fm.horizontalAdvance(toastMessage_) + 24);
+        const int h = qMin(r.height() - 16, fm.height() + 16);
+        const QRect toast(r.center().x() - w / 2, r.bottom() - h - 7, w, h);
+        p.setPen(QColor(100, 100, 100, 190));
+        p.setBrush(QColor(12, 12, 12, 224));
+        p.drawRoundedRect(toast, 5, 5);
+        p.setPen(QColor("#569cff"));
+        p.drawText(toast.adjusted(8, 0, -8, 0), Qt::AlignCenter,
+                   fm.elidedText(toastMessage_, Qt::ElideRight, qMax(0, w - 16)));
+        p.restore();
+    }
 }

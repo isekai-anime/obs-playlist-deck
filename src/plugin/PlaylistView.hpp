@@ -21,6 +21,7 @@ public:
     // Two lines drawn centred when the list is empty: what this is, and how to
     // fill it. Localized by the dock.
     void setPlaceholder(const QString& title, const QString& hint);
+    void showToast(const QString& message);
 
 signals:
     void filesDropped(const QStringList& paths, int destination);
@@ -49,6 +50,8 @@ private:
     QPoint internalDropPos_;
     QString placeholderTitle_;
     QString placeholderHint_;
+    QString toastMessage_;
+    QTimer toastTimer_;
     bool dropActive_ = false;
     void finishInternalDrag(bool commit, const QPoint& pos = {});
     QList<QPersistentModelIndex> draggedIndexes_;
