@@ -162,7 +162,8 @@ bool isLoopModeIcon(const QString& resource) {
 
 // Optical alignment derived from the SVG geometry, not the clipped R56 raster.
 // Loop centroid: x=11.995/24; next-forward centroid: x=11.191/24.
-// At 17px and 24px icon sizes, the matching 28px-cell inset is -0.8 logical px.
+// R57 screenshot pixel-centroid delta was +2.63 device px (Loop right of Next).
+// At 125% DPI this adds a -2.10 logical px correction; total Loop offset -2.9px.
 qreal toolbarOpticalOffsetX(const QString& resource) {
     // Per-glyph optical corrections measured from the R51 toolbar screenshot.
     // Button cells and row spacing stay fixed; only SVG artwork is translated.
@@ -172,7 +173,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
     // gear's left teeth and makes the magnifier visibly left-heavy.
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
-    if (isLoopModeIcon(resource)) return -0.8;
+    if (isLoopModeIcon(resource)) return -2.9;
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
