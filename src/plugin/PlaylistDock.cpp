@@ -50,6 +50,9 @@
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QFontMetrics>
+#include <QFontInfo>
+#include <QFontMetricsF>
+#include <QRawFont>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -574,6 +577,19 @@ public:
         digits.setWeight(QFont::Normal);
         digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
+        // Diagnostic build only: one bounded observation of the actual paint device.
+        static bool fontLogged = false;
+        if (!fontLogged) {
+            fontLogged = true;
+            const QFontInfo info(painter->font());
+            const QFontMetricsF metrics(painter->font(), painter->device());
+            const QRawFont raw = QRawFont::fromFont(painter->font());
+            const auto* device = painter->device();
+            const auto transform = painter->deviceTransform();
+            const QString sample = QStringLiteral("00:23:40");
+            const auto bounds = metrics.tightBoundingRect(sample);
+            blog(LOG_INFO, "[PLD-FONT-DIAG] requested=%s resolved=%s style=%s point=%.3f pixel=%d rawFamily=%s rawPixel=%.3f dpi=%d,%d dpr=%.3f transform=%.3f,%.3f advance=%.3f tightWidth=%.3f tightHeight=%.3f ascent=%.3f descent=%.3f weight=%d platform=%s", qPrintable(digits.family()), qPrintable(info.family()), qPrintable(info.styleName()), info.pointSizeF(), info.pixelSize(), qPrintable(raw.familyName()), raw.pixelSize(), device->logicalDpiX(), device->logicalDpiY(), device->devicePixelRatioF(), transform.m11(), transform.m22(), metrics.horizontalAdvance(sample), bounds.width(), bounds.height(), metrics.ascent(), metrics.descent(), int(info.weight()), qPrintable(qEnvironmentVariable("QT_QPA_PLATFORM")));
+        }
         const QFontMetrics fm(digits);
         int digitWidth = 0;
         for (QChar ch : QStringLiteral("0123456789"))
