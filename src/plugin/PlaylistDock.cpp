@@ -829,14 +829,13 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         row->addWidget(title, 0, Qt::AlignVCenter);
-        // Keep title, profile and stream state together, with a small fixed gap.
-        // Only the capped profile column shrinks when the window narrows.
-        row->addSpacing(6);
+        // One full-width space between the title and profile; the only
+        // expanding column is the profile, keeping status next to the slider.
+        const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
+        row->addSpacing(qMax(0, titleGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#eeeeee; font-size:14px; font-weight:600; background:transparent; }"));
-        streamProfile_->setMaximumWidth(138);
         row->addWidget(streamProfile_.data(), 1);
-        row->addSpacing(6);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
@@ -854,7 +853,8 @@ void PlaylistDock::setupFloatingAppearance() {
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(indicator, 0, Qt::AlignVCenter);
-        row->addStretch(10);
+        const int statusGap = QFontMetrics(streamLabel_->font()).horizontalAdvance(QStringLiteral("\u3000"));
+        row->addSpacing(qMax(0, statusGap - row->spacing()));
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
         opacity->setSingleStep(1);
