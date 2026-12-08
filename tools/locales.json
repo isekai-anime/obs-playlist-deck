@@ -3407,6 +3407,54 @@
       "zh-CN": "Autosave stopped: the file is in use or changed elsewhere. The internal playlist is retained.",
       "ja-JP": "自動保存停止：他のOBSが使用中、または外部ファイルが変更されました。内部再生リストは保持されています。",
       "ko-KR": "Autosave stopped: the file is in use or changed elsewhere. The internal playlist is retained."
+    },
+    "Stream.Live": {
+      "en-US": "Live",
+      "it-IT": "In diretta",
+      "es-ES": "En directo",
+      "fr-FR": "En direct",
+      "de-DE": "Live",
+      "pt-BR": "Ao vivo",
+      "ru-RU": "В эфире",
+      "zh-CN": "直播中",
+      "ja-JP": "配信中",
+      "ko-KR": "방송 중"
+    },
+    "Stream.Offline": {
+      "en-US": "Offline",
+      "it-IT": "Offline",
+      "es-ES": "Sin emisión",
+      "fr-FR": "Hors ligne",
+      "de-DE": "Offline",
+      "pt-BR": "Offline",
+      "ru-RU": "Не в эфире",
+      "zh-CN": "未直播",
+      "ja-JP": "配信停止中",
+      "ko-KR": "방송 중지"
+    },
+    "Stream.Connecting": {
+      "en-US": "Connecting",
+      "it-IT": "Connessione",
+      "es-ES": "Conectando",
+      "fr-FR": "Connexion",
+      "de-DE": "Verbinden",
+      "pt-BR": "Conectando",
+      "ru-RU": "Подключение",
+      "zh-CN": "连接中",
+      "ja-JP": "接続中",
+      "ko-KR": "연결 중"
+    },
+    "Stream.Reconnecting": {
+      "en-US": "Reconnecting",
+      "it-IT": "Riconnessione",
+      "es-ES": "Reconectando",
+      "fr-FR": "Reconnexion",
+      "de-DE": "Neu verbinden",
+      "pt-BR": "Reconectando",
+      "ru-RU": "Переподключение",
+      "zh-CN": "重连中",
+      "ja-JP": "再接続中",
+      "ko-KR": "재연결 중"
     }
   }
 }
