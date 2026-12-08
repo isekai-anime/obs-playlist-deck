@@ -3719,13 +3719,8 @@ void PlaylistDock::snapshotStatus() {
     snapshot_ = std::move(s);
 }
 
-void PlaylistDock::snapshotPlayback() {
-    // The tick runs twice a second: it refreshes what actually changes, not the
-    // whole item list.
-    const long long position = controller_.currentTimeMs();
-    const long long duration = controller_.currentDurationMs();
-    const bool playing = controller_.isPlaying();
-    const bool paused = controller_.isPaused();
+void PlaylistDock::snapshotPlayback(long long position, long long duration, bool playing, bool paused) {
+    // Publish the same tick sample used by the UI and vendor event.
     std::lock_guard<std::mutex> lock(snapshotMutex_);
     snapshot_.positionMs = position;
     snapshot_.durationMs = duration;
@@ -3804,6 +3799,8 @@ void PlaylistDock::onTick() {
     refreshStreamStatus(true);
     checkSchedule();
     if (library_.active().scheduledStartMs < 0) updateNowPlayingTitle();
+    const long long dur = controller_.currentDurationMs();
+    const long long cur = controller_.currentTimeMs();
     // Only show progress for a clip this session has actually selected. Without
     // this, on startup the bound media source still holds the file from the
     // previous session and the counter would show that stale clip even though
@@ -3813,8 +3810,6 @@ void PlaylistDock::onTick() {
         if (!seek_->isSliderDown()) seek_->setValue(0);
         timeLabel_->clear();
     } else {
-        const long long dur = controller_.currentDurationMs();
-        const long long cur = controller_.currentTimeMs();
         if (dur > 0 && cur >= 0) {
             const long long shown = seek_->isSliderDown() ? dur * seek_->sliderPosition() / 1000
                 : static_cast<SeekSlider*>(seek_)->displayPosition(cur);
@@ -3829,19 +3824,21 @@ void PlaylistDock::onTick() {
     }
     // The countdown to a scheduled start lives in the same line as "up next".
     if (library_.active().scheduledStartMs >= 0) updateNowPlaying();
-    updateTransportIcons();
+    const bool paused = controller_.isPaused();
+    const bool playing = controller_.isPlaying();
+    if (playPauseBtn_) setTransportIconState(controller_.isBound() && paused);
     if (muteBtn_) updateMuteButton();
     else updateVolume();
-    snapshotPlayback();
+    snapshotPlayback(cur, dur, playing, paused);
 
     // Remote clients follow playback through this event instead of polling.
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (now - lastStateEventMs_ >= kStateEventMs) {
         lastStateEventMs_ = now;
         obs_data_t* d = obs_data_create();
-        obs_data_set_bool(d, "playing", controller_.isPlaying());
-        obs_data_set_int(d, "positionMs", controller_.currentTimeMs());
-        obs_data_set_int(d, "durationMs", controller_.currentDurationMs());
+        obs_data_set_bool(d, "playing", playing);
+        obs_data_set_int(d, "positionMs", cur);
+        obs_data_set_int(d, "durationMs", dur);
         obs_data_set_int(d, "index", playlist_.currentIndex());
         pld::emitVendorEvent("playback-state", d);
         obs_data_release(d);

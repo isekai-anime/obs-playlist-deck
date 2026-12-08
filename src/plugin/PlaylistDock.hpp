@@ -246,7 +246,7 @@ private:
     void applyTheme();
     void applyPlaylistBackground();
     void snapshotStatus();
-    void snapshotPlayback(); // just the volatile fields, for the twice-a-second tick
+    void snapshotPlayback(long long position, long long duration, bool playing, bool paused);
     void emitVendorItemStarted();
     // Optional action at the end of an item: cut, fade or stinger to a chosen
     // scene.
