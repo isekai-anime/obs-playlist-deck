@@ -184,8 +184,14 @@ protected:
 
 private:
     void updateElision() {
-        const QString shown = fontMetrics().elidedText(name_, Qt::ElideRight,
-                                                       qMax(0, contentsRect().width()));
+        const QString left = QStringLiteral("\u3010");
+        const QString right = QStringLiteral("\u3011");
+        const int available = qMax(0, contentsRect().width());
+        const int inner = available - fontMetrics().horizontalAdvance(left + right);
+        const QString shown = name_.isEmpty() ? QString() :
+            inner >= fontMetrics().horizontalAdvance(QStringLiteral("\u2026"))
+                ? left + fontMetrics().elidedText(name_, Qt::ElideRight, inner) + right
+                : fontMetrics().elidedText(left + name_ + right, Qt::ElideRight, available);
         if (text() != shown) setText(shown);
         if (toolTip() != name_) setToolTip(name_);
     }
@@ -817,18 +823,24 @@ void PlaylistDock::setupFloatingAppearance() {
             "QPushButton:hover { background:#b63d3d; }"));
         auto* row = new QHBoxLayout(bar);
         row->setContentsMargins(9, 0, 2, 0);
-        row->setSpacing(3);
+        row->setSpacing(4);
         auto* title = new QLabel(dock->windowTitle(), bar);
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        row->addWidget(title);
+        title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        row->addWidget(title, 0, Qt::AlignVCenter);
+        // Equal flexible gaps surround a capped, left-aligned profile column.
+        // The gaps collapse at narrow widths before the name is elided.
+        row->addStretch(1);
         streamProfile_ = new StreamProfileLabel(bar);
-        streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#dddddd; font-size:12px; font-weight:400; background:transparent; }"));
-        row->addWidget(streamProfile_.data(), 1);
+        streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#eeeeee; font-size:14px; font-weight:600; background:transparent; }"));
+        streamProfile_->setMaximumWidth(138);
+        row->addWidget(streamProfile_.data(), 4);
+        row->addStretch(1);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
-        indicatorRow->setSpacing(1);
+        indicatorRow->setSpacing(4);
         streamDot_ = new QLabel(indicator);
         streamDot_->setFixedWidth(10);
         streamDot_->setAlignment(Qt::AlignCenter);
@@ -836,11 +848,13 @@ void PlaylistDock::setupFloatingAppearance() {
         streamLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         for (auto* label : {streamDot_.data(), streamLabel_.data()}) {
             label->setAttribute(Qt::WA_TransparentForMouseEvents);
-            label->setStyleSheet(QStringLiteral("QLabel { font-size:12px; font-weight:400; background:transparent; }"));
-            indicatorRow->addWidget(label);
+            label->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+            label->setStyleSheet(QStringLiteral("QLabel { font-size:14px; font-weight:600; background:transparent; }"));
+            indicatorRow->addWidget(label, 0, Qt::AlignVCenter);
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
-        row->addWidget(indicator);
+        row->addWidget(indicator, 0, Qt::AlignVCenter);
+        row->addStretch(1);
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
         opacity->setSingleStep(1);
@@ -849,13 +863,13 @@ void PlaylistDock::setupFloatingAppearance() {
         opacity->setValue(settings_.floatingOpacity);
         opacity->setToolTip(QString::number(opacity->value()) + QStringLiteral("%"));
         opacity->setAccessibleName(QStringLiteral("Playlist background opacity"));
-        row->addWidget(opacity);
+        row->addWidget(opacity, 0, Qt::AlignVCenter);
         auto* close = new QPushButton(QStringLiteral("\u00d7"), bar);
         close->setFixedSize(22, 22);
         close->setStyleSheet(QStringLiteral("QPushButton { font-size:18px; font-weight:400; }"));
         close->setAccessibleName(QStringLiteral("Close"));
         close->setVisible(dock->features().testFlag(QDockWidget::DockWidgetClosable));
-        row->addWidget(close);
+        row->addWidget(close, 0, Qt::AlignVCenter);
         connect(close, &QPushButton::clicked, dock, &QWidget::close);
         connect(dock, &QDockWidget::windowTitleChanged, title, &QLabel::setText);
         connect(dock, &QDockWidget::featuresChanged, close, [close](QDockWidget::DockWidgetFeatures features) {
@@ -946,7 +960,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         const QString color = state == 3 ? QStringLiteral("#ef4444") :
                               state == 2 ? QStringLiteral("#eab308") :
                               state == 1 ? QStringLiteral("#48d77b") : QStringLiteral("#999999");
-        const QString style = QStringLiteral("QLabel { color:%1; font-size:12px; font-weight:400; background:transparent; }").arg(color);
+        const QString style = QStringLiteral("QLabel { color:%1; font-size:14px; font-weight:600; background:transparent; }").arg(color);
         streamLabel_->setStyleSheet(style);
         streamDot_->setStyleSheet(style);
         streamLabel_->setText(text);
