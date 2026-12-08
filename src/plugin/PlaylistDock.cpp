@@ -164,6 +164,11 @@ bool isLoopModeIcon(const QString& resource) {
 // Loop centroid: x=11.995/24; next-forward centroid: x=11.191/24.
 // R57 screenshot pixel-centroid delta was +2.63 device px (Loop right of Next).
 // At 125% DPI this adds a -2.10 logical px correction; total Loop offset -2.9px.
+bool isPaddedActionIcon(const QString& resource) {
+    return resource.endsWith(QStringLiteral("/settings.svg")) ||
+           resource.endsWith(QStringLiteral("/search.svg"));
+}
+
 qreal toolbarOpticalOffsetX(const QString& resource) {
     // Per-glyph optical corrections measured from the R51 toolbar screenshot.
     // Button cells and row spacing stay fixed; only SVG artwork is translated.
@@ -956,6 +961,14 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
             const QRectF target(x * dpr, inset * dpr,
                                 kLoopArtworkPx * dpr, kLoopArtworkPx * dpr);
             renderer.render(&p, target);
+        } else if (logical == kButtonPx && isPaddedActionIcon(resource)) {
+            // Only the toolbar requests a full-cell canvas. Preserve the
+            // original R58 raster size (settings 16, search 20).
+            const int artwork = static_cast<int>(toolbarIconSize(resource) * dpr);
+            const qreal inset = (pm.width() - artwork) / 2.0;
+            // R58 measured bbox offsets at 125%: settings +2, search +2.5.
+            const qreal shift = resource.endsWith(QStringLiteral("/settings.svg")) ? -1.6 : -2.0;
+            renderer.render(&p, QRectF(inset + shift * dpr, inset, artwork, artwork));
         } else {
             const int opticalOffsetX = toolbarOpticalOffsetX(resource);
             if (opticalOffsetX != 0)
@@ -1255,7 +1268,7 @@ void PlaylistDock::buildUi() {
     // Qt::NoFocus, which made every one of them unreachable by Tab while the
     // accessible names claimed otherwise.
     auto mk = [this](const QString& icon, const QString& name, const QString& tip) {
-        const int px = toolbarIconSize(icon);
+        const int px = isPaddedActionIcon(icon) ? kButtonPx : toolbarIconSize(icon);
         auto* b = new QPushButton(tintedIcon(icon, px), QString());
         b->setToolTip(tip);
         b->setAccessibleName(name);
