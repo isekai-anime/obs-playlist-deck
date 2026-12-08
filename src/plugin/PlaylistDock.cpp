@@ -162,7 +162,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
         resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
-    if (resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"))) return -3.7;
+    if (resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"))) return -5.4;
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
@@ -3074,10 +3074,42 @@ void PlaylistDock::onSeekReleased() {
     const long long dur = controller_.currentDurationMs();
     if (dur <= 0) return;
     const long long target = dur * seek_->sliderPosition() / 1000;
+    const long long previous = controller_.currentTimeMs();
+    const bool pausedFfmpeg = controller_.isPaused() &&
+        controller_.kind() == pld::SourceKind::Ffmpeg;
     if (controller_.seekMs(target)) {
         static_cast<SeekSlider*>(seek_)->expectPosition(target);
         timeLabel_->setText(seekTimeText(target, dur));
+        if (pausedFfmpeg) {
+            const quint64 generation = ++pausedSeekGeneration_;
+            QTimer::singleShot(16, this, [this, target, previous, generation]() {
+                refreshPausedSeekFrame(target, previous, generation);
+            });
+        }
     }
+}
+
+void PlaylistDock::refreshPausedSeekFrame(qint64 target, qint64 previous,
+                                          quint64 generation, int attempts) {
+    if (obsShutdown_ || generation != pausedSeekGeneration_ ||
+        !controller_.isPaused() || controller_.kind() != pld::SourceKind::Ffmpeg)
+        return;
+
+    const qint64 current = controller_.currentTimeMs();
+    // OBS updates its media clock while decoding the seek frame; the seek
+    // callback completes immediately after that clock update on the media
+    // thread. Wait for a changed position that moved toward the requested time
+    // before enabling the newly supplied preloaded frame for rendering.
+    const bool decoderReachedSeek = current >= 0 && current != previous &&
+        (qAbs(current - target) <= 250 || qAbs(current - target) < qAbs(previous - target));
+    if (decoderReachedSeek) {
+        controller_.showPausedSeekFrame();
+        return;
+    }
+    if (attempts >= 75) return;
+    QTimer::singleShot(16, this, [this, target, previous, generation, attempts]() {
+        refreshPausedSeekFrame(target, previous, generation, attempts + 1);
+    });
 }
 
 // ---- Playlist library ----------------------------------------------------
