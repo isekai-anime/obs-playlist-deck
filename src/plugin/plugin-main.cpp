@@ -40,6 +40,15 @@ static void on_frontend_event(enum obs_frontend_event event, void*) {
         MediaSourceController::recoverPausedSeekModes();
         if (g_dock) g_dock->frontendLoaded();
         break;
+    case OBS_FRONTEND_EVENT_STREAMING_STARTING:
+        if (g_dock) g_dock->streamingEvent(true, false);
+        break;
+    case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+        if (g_dock) g_dock->streamingEvent(false, true);
+        break;
+    case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+        if (g_dock) g_dock->streamingEvent(false, false);
+        break;
     case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
         MediaSourceController::recoverPausedSeekModes();
         if (g_dock) g_dock->refreshSources();

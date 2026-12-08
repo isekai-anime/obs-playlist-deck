@@ -779,6 +779,22 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         row->addWidget(title, 1);
+        auto* indicator = new QWidget(bar);
+        auto* indicatorRow = new QHBoxLayout(indicator);
+        indicatorRow->setContentsMargins(0, 0, 0, 0);
+        indicatorRow->setSpacing(3);
+        streamDot_ = new QLabel(indicator);
+        streamDot_->setFixedWidth(10);
+        streamDot_->setAlignment(Qt::AlignCenter);
+        streamLabel_ = new QLabel(indicator);
+        streamLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        for (auto* label : {streamDot_.data(), streamLabel_.data()}) {
+            label->setAttribute(Qt::WA_TransparentForMouseEvents);
+            label->setStyleSheet(QStringLiteral("QLabel { font-size:12px; font-weight:400; background:transparent; }"));
+            indicatorRow->addWidget(label);
+        }
+        indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+        row->addWidget(indicator);
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
         opacity->setSingleStep(1);
@@ -857,7 +873,53 @@ void PlaylistDock::applyPlaylistBackground() {
     viewport->update();
 }
 
+// Reuse the existing visible-dock tick. No new timer, thread or network request.
+void PlaylistDock::streamingEvent(bool starting, bool started) {
+    if (obsShutdown_) return;
+    streamStarting_ = starting;
+    streamStarted_ = started;
+    refreshStreamStatus();
+}
+
+void PlaylistDock::refreshStreamStatus(bool tick) {
+    if (obsShutdown_ || !streamReady_ || !streamDot_ || !streamLabel_) return;
+    int state = streamStarting_ ? 2 : streamStarted_ ? 1 : 0;
+    if (streamStarted_) {
+        if (auto* output = obs_frontend_get_streaming_output()) {
+            if (obs_output_reconnecting(output)) state = 3;
+            obs_output_release(output);
+        }
+    }
+    const bool changed = state != streamStatus_;
+    if (changed) {
+        streamStatus_ = state;
+        streamDotLit_ = true;
+        const QString text = state == 3 ? T("Stream.Reconnecting") :
+                             state == 2 ? T("Stream.Connecting") :
+                             state == 1 ? T("Stream.Live") : T("Stream.Offline");
+        const QString color = state == 3 ? QStringLiteral("#ef4444") :
+                              state == 2 ? QStringLiteral("#eab308") :
+                              state == 1 ? QStringLiteral("#48d77b") : QStringLiteral("#999999");
+        const QString style = QStringLiteral("QLabel { color:%1; font-size:12px; font-weight:400; background:transparent; }").arg(color);
+        streamLabel_->setStyleSheet(style);
+        streamDot_->setStyleSheet(style);
+        streamLabel_->setText(text);
+        const QFontMetrics metrics(streamLabel_->font());
+        streamLabel_->setFixedWidth(std::max({metrics.horizontalAdvance(T("Stream.Reconnecting")),
+            metrics.horizontalAdvance(T("Stream.Connecting")), metrics.horizontalAdvance(T("Stream.Live")),
+            metrics.horizontalAdvance(T("Stream.Offline"))}) + 2);
+    } else if (tick && state >= 2 && streamDot_->isVisible()) {
+        streamDotLit_ = !streamDotLit_;
+    } else {
+        return;
+    }
+    streamDot_->setText(streamDotLit_ ? QStringLiteral("\u25cf") : QString());
+}
+
 void PlaylistDock::frontendLoaded() {
+    streamReady_ = true;
+    streamStarted_ = obs_frontend_streaming_active();
+    refreshStreamStatus();
     refreshSources();
     loadLibrary();
     // The bound media source persists its previous file across OBS restarts; if
@@ -3668,6 +3730,7 @@ void PlaylistDock::onTick() {
         }
     }
     if (!isVisible()) return;
+    refreshStreamStatus(true);
     checkSchedule();
     if (library_.active().scheduledStartMs < 0) updateNowPlayingTitle();
     // Only show progress for a clip this session has actually selected. Without
@@ -4103,6 +4166,8 @@ void PlaylistDock::applyLocale() {
 
 void PlaylistDock::applyLocaleAndRebuild() {
     applyLocale();
+    streamStatus_ = -1;
+    refreshStreamStatus();
     const QString loaded = QString::fromStdString(library_.active().sourcePath);
     buildUi(); // recreates all widgets with the new language
     // OBS owns the QDockWidget this widget lives in; retitle it through the parent.

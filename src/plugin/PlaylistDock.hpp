@@ -97,6 +97,7 @@ public:
     // everything touching sources, the library or hotkeys needs the frontend to
     // have finished loading first.
     void frontendLoaded();
+    void streamingEvent(bool starting, bool started);
     void setupFloatingAppearance();
 
     void refreshSources();
@@ -203,6 +204,7 @@ private:
     enum class StatusKind { Info, Success, Warning, Error };
 
     void buildUi();
+    void refreshStreamStatus(bool tick = false);
     void rebuildList();
     void applyFilter();
     void moveSearch(int direction);
@@ -373,6 +375,13 @@ private:
     QPushButton* muteBtn_ = nullptr;
     int lastTransportState_ = -1; // 1 playing, 0 not, -1 unknown: skip identical repaints
     QPushButton* undoBtn_ = nullptr;
+    QPointer<QLabel> streamDot_;
+    QPointer<QLabel> streamLabel_;
+    bool streamReady_ = false;
+    bool streamStarting_ = false;
+    bool streamStarted_ = false;
+    int streamStatus_ = -1;
+    bool streamDotLit_ = true;
     QTimer* uiTimer_ = nullptr;
     QTimer* statusTimer_ = nullptr;
     QTimer* libraryTimer_ = nullptr;
