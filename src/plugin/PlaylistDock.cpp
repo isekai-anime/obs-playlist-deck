@@ -154,6 +154,14 @@ constexpr int kButtonPx = pld::style::kButtonPx;
 
 // Match the visible extent of the unmodified refresh SVG. The transport
 // glyphs intentionally have larger intrinsic padding than outline icons.
+bool isLoopModeIcon(const QString& resource) {
+    return resource.startsWith(QStringLiteral("<svg")) &&
+           resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"));
+}
+
+// Optical alignment derived from the SVG geometry, not the clipped R56 raster.
+// Loop centroid: x=11.995/24; next-forward centroid: x=11.191/24.
+// At 17px and 24px icon sizes, the matching 28px-cell inset is -0.8 logical px.
 qreal toolbarOpticalOffsetX(const QString& resource) {
     // Per-glyph optical corrections measured from the R51 toolbar screenshot.
     // Button cells and row spacing stay fixed; only SVG artwork is translated.
@@ -162,7 +170,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
         resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
-    if (resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"))) return -5.4;
+    if (isLoopModeIcon(resource)) return -0.8;
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
@@ -170,6 +178,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
 }
 
 int toolbarIconSize(const QString& resource) {
+    if (isLoopModeIcon(resource)) return kButtonPx;
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return kIconPx;
     if (resource.endsWith(QStringLiteral("/skip-back.svg")) ||
         resource.endsWith(QStringLiteral("/skip-forward.svg")) ||
@@ -935,10 +944,20 @@ QIcon PlaylistDock::tintedIcon(const QString& resource, int logical, bool active
     pm.fill(Qt::transparent);
     {
         QPainter p(&pm);
-        const int opticalOffsetX = toolbarOpticalOffsetX(resource);
-        if (opticalOffsetX != 0)
-            p.translate(opticalOffsetX * dpr, 0);
-        renderer.render(&p);
+        if (isLoopModeIcon(resource)) {
+            // The Loop art is 17 logical px, but its QIcon canvas is the full
+            // 28px button cell. Keeping the artwork inside this larger canvas
+            // prevents the left-shift from clipping its first arrowhead.
+            const qreal inset = (logical - kIconPx) / 2.0;
+            const qreal x = inset + toolbarOpticalOffsetX(resource);
+            const QRectF target(x * dpr, inset * dpr, kIconPx * dpr, kIconPx * dpr);
+            renderer.render(&p, target);
+        } else {
+            const int opticalOffsetX = toolbarOpticalOffsetX(resource);
+            if (opticalOffsetX != 0)
+                p.translate(opticalOffsetX * dpr, 0);
+            renderer.render(&p);
+        }
     }
     {
         QPainter p(&pm);
