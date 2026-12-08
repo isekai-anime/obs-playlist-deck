@@ -2,6 +2,7 @@
 #pragma once
 #include <QList>
 #include <QMetaType>
+#include <QQueue>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -37,7 +38,7 @@ signals:
     // Results arrive in batches rather than one signal per file: a 300-file drop
     // used to rebuild the whole list 300 times.
     void batchReady(const QList<ScanResult>& results, quint64 generation);
-    void finished(quint64 generation);
+    void finished(quint64 generation, bool completed);
 
 private:
     bool stale(quint64 generation) const {
@@ -82,6 +83,14 @@ signals:
     void requestScan(const QStringList& paths, quint64 generation, bool probeDurations);
 
 private:
+    struct PendingScan {
+        QStringList paths;
+        quint64 generation;
+        bool probeDurations;
+    };
+    void dispatchNext();
+    QQueue<PendingScan> pending_;
+    bool busy_ = false;
     QThread* thread_ = nullptr;
     ScanWorker* worker_ = nullptr;
     std::atomic<quint64> generation_{1};
