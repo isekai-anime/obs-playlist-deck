@@ -614,15 +614,15 @@ TEST_CASE("mute is read from the source, not remembered") {
 }
 
 // F-15. Four icons sat in the .qrc unused, which reads as abandoned work. They
-// are used now: pencil renames, trash clears, download adds a folder, upload
-// exports.
+// are used now: pencil renames, trash clears, download adds a folder.
+// R66 removes the CSV menu and its unused upload icon.
 TEST_CASE("no icon ships without being used") {
     const std::string qrc = readSource("resources/icons.qrc");
     const std::string dock = readSource("src/plugin/PlaylistDock.cpp");
     REQUIRE_FALSE(qrc.empty());
     for (const char* icon : {"plus", "minus", "chevron-up", "chevron-down", "undo", "play",
                              "pause", "stop", "skip-back", "skip-forward", "save", "folder-open",
-                             "pencil", "trash", "download", "upload", "refresh", "settings",
+                             "pencil", "trash", "download", "refresh", "settings",
                              "search", "volume", "volume-x", "library"}) {
         CAPTURE(icon);
         const std::string file = std::string("icons/") + icon + ".svg";
@@ -633,7 +633,7 @@ TEST_CASE("no icon ships without being used") {
     size_t entries = 0;
     for (size_t i = qrc.find("<file>"); i != std::string::npos; i = qrc.find("<file>", i + 1))
         ++entries;
-    CHECK(entries == 22);
+    CHECK(entries == 21);
 }
 
 // 1.4.1, order. The undo step for Up/Down was recorded after the move, so it
