@@ -1969,8 +1969,9 @@ void PlaylistDock::updateNowPlayingTitle() {
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
     const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
     if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
-    nowState_->setVisible(playing || paused);
-    nowTitle_->setVisible(playing || paused);
+    // Keep the title row's geometry stable while stopped; its text and glyph are cleared above/below.
+    nowState_->setVisible(true);
+    nowTitle_->setVisible(true);
     const QString path = playing || paused ? QString::fromStdString(it->path) : QString();
     static_cast<NowPlayingLabel*>(nowTitle_)->setDisplay(QFileInfo(path).fileName(), path, playing);
 }
