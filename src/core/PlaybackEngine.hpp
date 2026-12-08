@@ -76,6 +76,7 @@ public:
     PlaybackResult prev();
     bool queueNext(int index);
     void cancelQueuedNext() { queuedNextPath_.clear(); }
+    bool hasQueuedNext() const { return queuedNextIndex() >= 0; }
 
 
     // The bound source reported that a clip started playing.

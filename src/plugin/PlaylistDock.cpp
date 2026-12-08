@@ -2805,7 +2805,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         engine_.cancelQueuedNext();
         updateNowPlaying();
         snapshotStatus();
-    })->setEnabled(engine_.upNextIndex() >= 0);
+    })->setEnabled(engine_.hasQueuedNext());
     auto* editMenu = menu.addMenu(T("Menu.AddEdit"));
     section = editMenu;
     add(":/icons/plus.svg", T("Menu.AddFiles"), &PlaylistDock::onAddFiles);
@@ -3906,6 +3906,11 @@ void PlaylistDock::setExternalAutosave(bool enabled) {
                            path.endsWith(".m3u", Qt::CaseInsensitive) ||
                            path.endsWith(".m3u8", Qt::CaseInsensitive))) {
         setStatus(T("Status.AutoSaveNeedsFile"), StatusKind::Warning);
+        return;
+    }
+    if (path == QFileInfo(store_.libraryPath()).canonicalFilePath() ||
+        path == QFileInfo(store_.settingsPath()).canonicalFilePath()) {
+        setStatus(T("Status.AutoSaveConflict"), StatusKind::Warning);
         return;
     }
     auto lock = std::make_unique<QLockFile>(path + QStringLiteral(".pld-autosave.lock"));
