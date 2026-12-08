@@ -50,6 +50,7 @@
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QFontMetrics>
+#include <QFontInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -566,7 +567,7 @@ public:
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
 
-        QRect r = opt.rect.adjusted(2, 0, -2, 0);
+        const QRect rowRect = opt.rect.adjusted(2, 0, -2, 0);
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
@@ -574,6 +575,17 @@ public:
         digits.setWeight(QFont::Normal);
         digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
+        // QFont resolves fractional logical pixel sizes to integer pixels.
+        // Compensate only that measured rounding, keeping the stored font and row height.
+        const QFontInfo resolved(painter->font());
+        const qreal requestedPx = digits.pointSizeF() * painter->device()->logicalDpiY() / 72.0;
+        const int resolvedPx = resolved.pixelSize();
+        const qreal scale = requestedPx > 0.0 && resolvedPx > 0
+            && qAbs(requestedPx - resolvedPx) <= 0.5 ? requestedPx / resolvedPx : 1.0;
+        painter->setClipRect(rowRect, Qt::IntersectClip);
+        painter->translate(rowRect.topLeft());
+        painter->scale(scale, scale);
+        const QRectF r(0, 0, rowRect.width() / scale, rowRect.height() / scale);
         const QFontMetrics fm(digits);
         int digitWidth = 0;
         for (QChar ch : QStringLiteral("0123456789"))
@@ -581,20 +593,20 @@ public:
         const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
         const QString num = QStringLiteral("%1.").arg(number, places, 10, QLatin1Char('0'));
         const int numW = places * digitWidth + fm.horizontalAdvance(QLatin1Char('.')) + 1;
-        QRect numRect(r.left() + 1, r.top(), numW, r.height());
+        const QRectF numRect(r.left() + 1, r.top(), numW, r.height());
         painter->setPen(ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
         const int durW = std::max(6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')), fm.horizontalAdvance(duration)) + 3;
-        QRect durRect(r.right() - durW + 1, r.top(), durW, r.height());
+        const QRectF durRect(r.right() - durW, r.top(), durW, r.height());
         painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
 
         // Title: preserve the beginning, never hide the middle.
-        const int titleLeft = numRect.right() + 5;
-        QRect titleRect(titleLeft, r.top(), std::max(0, durRect.left() - titleLeft - 3), r.height());
+        const qreal titleLeft = numRect.right() + 4;
+        const QRectF titleRect(titleLeft, r.top(), qMax(qreal(0), durRect.left() - titleLeft - 3), r.height());
         const QString title = index.data(Qt::DisplayRole).toString();
-        const QString shown = fm.elidedText(title, Qt::ElideRight, titleRect.width());
+        const QString shown = fm.elidedText(title, Qt::ElideRight, static_cast<int>(titleRect.width()));
         if (search_.isEmpty() || !title.contains(search_, Qt::CaseInsensitive)) {
             painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, shown);
         } else {
