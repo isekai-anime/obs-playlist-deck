@@ -31,6 +31,7 @@ class QFileSystemWatcher;
 class QFrame;
 class QLabel;
 class QLineEdit;
+class QLockFile;
 class QPushButton;
 class QSlider;
 class QTimer;
@@ -181,7 +182,7 @@ private slots:
     void onItemRenamed(int index, const QString& title);
     void onContextMenu(const QPoint& pos);
     void copyPlaylistItems(int idx);
-    void pastePlaylistItems();
+    void pastePlaylistItems(int destination = -1);
     void onSeekReleased();
     void onUpdateResult(const QString& body, const QString& error, bool manual);
     // Playlist library.
@@ -225,6 +226,10 @@ private:
     // Shared by the Save button and the remote Save request: the extension
     // decides the format, and the write is atomic either way.
     bool writePlaylistTo(const QString& path);
+    QByteArray playlistFileBytes(const QString& path) const;
+    void setExternalAutosave(bool enabled);
+    void stopExternalAutosave();
+    void flushExternalAutosave();
     // Shared by the Remove button, the Delete key and the remote request.
     void removeRows(std::vector<int> rows);
     // Rows the user has selected, as playlist indices.
@@ -258,8 +263,8 @@ private:
     // write the duration onto whatever item happened to be current 700 ms later.
     void captureDuration();
 
-    void startScan(const QStringList& paths, bool replacesPlaylist = false);
-    void rescanAll();
+    void startScan(const QStringList& paths, bool replacesPlaylist = false, bool forceProbe = false);
+    void rescanAll(bool forceProbe = false);
 
     // Clears the bound source's file only when this plugin is the one that put
     // it there. A path the user configured in OBS is never emptied.
@@ -298,6 +303,10 @@ private:
     pld::History history_;
     pld::Library library_;
     SettingsStore store_;
+    QString externalAutosavePath_;
+    QByteArray externalAutosaveDigest_;
+    std::unique_ptr<QLockFile> externalAutosaveLock_;
+    bool externalAutosaveDirty_ = false;
     QTimer* playbackRecordTimer_ = nullptr;
     QString recordedPath_;
     qint64 recordedPosition_ = -1;
@@ -307,6 +316,7 @@ private:
     UpdateChecker* updateChecker_ = nullptr;
     QFileSystemWatcher* watcher_ = nullptr;
 
+    bool sortDescending_ = false;
     bool snappingDock_ = false;
     QElapsedTimer snapTick_;
     bool snapResize_ = false;

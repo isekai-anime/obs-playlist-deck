@@ -24,6 +24,8 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QClipboard>
+#include <QCryptographicHash>
+#include <QLockFile>
 #include <QMimeData>
 #include <QJsonArray>
 #include <QStorageInfo>
@@ -2372,21 +2374,21 @@ void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destina
     startScan(added);
 }
 
-void PlaylistDock::startScan(const QStringList& paths, bool replacesPlaylist) {
+void PlaylistDock::startScan(const QStringList& paths, bool replacesPlaylist, bool forceProbe) {
     if (obsShutdown_ || !scanner_) return;
     if (paths.isEmpty()) {
         if (replacesPlaylist) scanner_->cancelPending();
         return;
     }
-    scanner_->submit(paths, settings_.enableProbe, replacesPlaylist);
+    scanner_->submit(paths, forceProbe || settings_.enableProbe, replacesPlaylist);
 }
 
-void PlaylistDock::rescanAll() {
+void PlaylistDock::rescanAll(bool forceProbe) {
     QStringList all;
     all.reserve(playlist_.size());
     for (const auto& it : playlist_.items()) all << QString::fromStdString(it.path);
     existsCache_.clear();
-    startScan(all, /*replacesPlaylist=*/true);
+    startScan(all, /*replacesPlaylist=*/true, forceProbe);
 }
 
 void PlaylistDock::onScanResults(const QList<ScanResult>& results) {
@@ -2716,7 +2718,7 @@ void PlaylistDock::copyPlaylistItems(int idx) {
     QGuiApplication::clipboard()->setMimeData(mime);
 }
 
-void PlaylistDock::pastePlaylistItems() {
+void PlaylistDock::pastePlaylistItems(int destination) {
     if (!list_ || !model_ || obsShutdown_) return;
     const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
     const auto* mime = QGuiApplication::clipboard()->mimeData();
@@ -2748,7 +2750,7 @@ void PlaylistDock::pastePlaylistItems() {
     }
     if (accepted.empty()) return;
     recordUndo(T("Edit.Add"));
-    const int first = playlist_.size();
+    const int first = destination < 0 ? playlist_.size() : std::clamp(destination, 0, playlist_.size());
     int at = first;
     for (const auto& item : accepted) playlist_.insert(at++, item);
     engine_.playlistChanged();
@@ -2772,23 +2774,45 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     const QModelIndex at = list_->indexAt(pos);
     const int idx = at.isValid() ? at.row() : -1;
 
-    auto add = [this, &menu](const QString& icon, const QString& text, auto&& handler) {
+    QMenu* section = &menu;
+    auto add = [this, &section](const QString& icon, const QString& text, auto&& handler) {
         QAction* action =
-            icon.isEmpty() ? menu.addAction(text) : menu.addAction(tintedIcon(icon), text);
+            icon.isEmpty() ? section->addAction(text) : section->addAction(tintedIcon(icon), text);
         connect(action, &QAction::triggered, this, handler);
         return action;
     };
 
-    // Reuse the same clipboard handlers as the playlist keyboard shortcuts.
-    const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
-    add(QString(), T("Menu.CopyItems"), [this, idx]() { copyPlaylistItems(idx); })
-        ->setEnabled(idx >= 0 || !selectedRows().empty());
-    auto* paste = add(QString(), T("Menu.PasteItems"), [this]() { pastePlaylistItems(); });
-    const auto* clipboard = QGuiApplication::clipboard()->mimeData();
-    paste->setEnabled(clipboard && clipboard->hasFormat(clipboardType));
 
-    if (idx >= 0) {
+    if (idx >= 0)
         add(":/icons/play.svg", T("Menu.Play"), &PlaylistDock::onPlaySelected);
+    menu.addSeparator();
+    section = menu.addMenu(T("Menu.PlaylistManagement"));
+    add(":/icons/folder-open.svg", T("Menu.OpenPlaylist"), &PlaylistDock::onOpenPlaylist);
+    add(":/icons/save.svg", T("Menu.SavePlaylist"), &PlaylistDock::onSavePlaylist);
+    auto* autoSave = section->addAction(T("Menu.AutoSavePlaylist"));
+    autoSave->setCheckable(true);
+    autoSave->setChecked(!externalAutosavePath_.isEmpty());
+    connect(autoSave, &QAction::toggled, this, &PlaylistDock::setExternalAutosave);
+    section = menu.addMenu(T("Menu.PlaybackQueue"));
+    if (idx >= 0) {
+        auto* nextAction = add(QString(), T("Menu.QueueNextItem"), [this, idx]() {
+            if (engine_.queueNext(idx)) updateNowPlaying();
+        });
+        nextAction->setEnabled(playlist_.currentIndex() >= 0 && idx != playlist_.currentIndex() &&
+                               (controller_.isPlaying() || controller_.isPaused()));
+    }
+    add(QString(), T("Menu.CancelNext"), [this]() {
+        engine_.cancelQueuedNext();
+        updateNowPlaying();
+        snapshotStatus();
+    })->setEnabled(engine_.upNextIndex() >= 0);
+    auto* editMenu = menu.addMenu(T("Menu.AddEdit"));
+    section = editMenu;
+    add(":/icons/plus.svg", T("Menu.AddFiles"), &PlaylistDock::onAddFiles);
+    add(":/icons/download.svg", T("Menu.AddFolder"), &PlaylistDock::onAddFolder);
+    add(QString(), T("Menu.ImportFromSource"), &PlaylistDock::onImportFromSource);
+    add(QString(), T("Menu.FindMoved"), &PlaylistDock::onFindMoved);
+    if (idx >= 0) {
         add(":/icons/pencil.svg", T("Menu.Rename"), &PlaylistDock::onRename);
         add(QString(), T("Menu.ResetName"), [this, idx]() {
             if (idx < 0 || idx >= playlist_.size()) return;
@@ -2817,40 +2841,13 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                     paths << QDir::toNativeSeparators(QString::fromStdString(playlist_.items()[row].path));
             if (!paths.isEmpty()) QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
         });
-        add(QString(), T("Menu.ItemInformation"), [this, idx]() {
-            if (idx < 0 || idx >= playlist_.size()) return;
-            const auto& item = playlist_.items()[idx];
-            QDialog dialog(this);
-            dialog.setWindowTitle(T("Menu.ItemInformation"));
-            auto* layout = new QVBoxLayout(&dialog);
-            auto* info = new QLabel(&dialog);
-            info->setTextFormat(Qt::PlainText);
-            info->setWordWrap(true);
-            info->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            info->setText(T("Info.Filename") + QStringLiteral(": ") +
-                QFileInfo(QString::fromStdString(item.path)).fileName() +
-                QStringLiteral("\n\n") + T("Info.Path") + QStringLiteral(": ") +
-                QDir::toNativeSeparators(QString::fromStdString(item.path)) +
-                QStringLiteral("\n\n") + T("Info.Duration") + QStringLiteral(": ") +
-                (item.durationMs >= 0 ? QString::fromStdString(formatDuration(item.durationMs)) : T("Info.Unknown")));
-            layout->addWidget(info);
-            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-            layout->addWidget(buttons);
-            dialog.resize(440, 180);
-            dialog.exec();
-        });
-        add(":/icons/minus.svg", T("Menu.Remove"), &PlaylistDock::onRemove);
-        menu.addSeparator();
     }
-    add(":/icons/plus.svg", T("Menu.AddFiles"), &PlaylistDock::onAddFiles);
-    add(":/icons/download.svg", T("Menu.AddFolder"), &PlaylistDock::onAddFolder);
-    add(QString(), T("Menu.ImportFromSource"), &PlaylistDock::onImportFromSource);
-    add(":/icons/upload.svg", T("Menu.ExportCsv"), &PlaylistDock::onExportCsv);
-    menu.addSeparator();
-    add(":/icons/refresh.svg", T("Menu.Recheck"), &PlaylistDock::onRecheckFiles);
-    add(QString(), T("Menu.FindMoved"), &PlaylistDock::onFindMoved);
-    menu.addSeparator();
+    auto* removeMenu = menu.addMenu(T("Menu.RemoveItems"));
+    section = removeMenu;
+    if (idx >= 0)
+        add(":/icons/minus.svg", T("Menu.Remove"), &PlaylistDock::onRemove);
+    auto* selectMenu = new QMenu(T("Menu.SelectItems"), &menu);
+    section = selectMenu;
     add(QString(), T("Menu.SelectAllItems"), [this]() { list_->selectAll(); })->setEnabled(!playlist_.empty());
     add(QString(), T("Menu.InvertItemSelection"), [this]() {
         auto* selection = list_->selectionModel();
@@ -2873,7 +2870,16 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
             selection->select(matches, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         });
     }
-    menu.addSeparator();
+    add(QString(), T("Menu.SelectPlaying"), [this]() {
+        const int row = playlist_.currentIndex();
+        if (row < 0 || row >= playlist_.size() || !list_ || !model_) return;
+        if (list_->isRowHidden(row) && filterEdit_) filterEdit_->clear();
+        const auto index = model_->index(row, 0);
+        if (auto* sel = list_->selectionModel())
+            sel->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        list_->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    })->setEnabled(playlist_.currentIndex() >= 0);
+    section = removeMenu;
     add(QString(), T("Menu.RemoveUnselected"), [this]() {
         const auto selected = selectedRows();
         if (selected.empty()) return;
@@ -2919,7 +2925,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         removeRows(std::move(rows));
     })->setEnabled(playlist_.size() > 1);
 
-    menu.addSeparator();
+    section = &menu;
     // Reorder by original row identity, including duplicate paths.
     auto applyOrder = [this](const std::vector<int>& order) {
         const int n = playlist_.size();
@@ -2972,12 +2978,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         applyOrder(order);
     };
     if (idx >= 0) {
-        auto* nextAction = add(QString(), T("Menu.QueueNextItem"), [this, idx]() {
-            if (engine_.queueNext(idx)) updateNowPlaying();
-        });
-        nextAction->setEnabled(playlist_.currentIndex() >= 0 && idx != playlist_.currentIndex() &&
-                               (controller_.isPlaying() || controller_.isPaused()));
-        auto* moveMenu = menu.addMenu(T("Menu.MoveItems"));
+        auto* moveMenu = editMenu->addMenu(T("Menu.MoveItems"));
         connect(moveMenu->addAction(T("Btn.Up")), &QAction::triggered, this, &PlaylistDock::onUp);
         connect(moveMenu->addAction(T("Btn.Down")), &QAction::triggered, this, &PlaylistDock::onDown);
         connect(moveMenu->addAction(T("Menu.MoveFirst")), &QAction::triggered, this, [moveItems]() { moveItems(0); });
@@ -2988,6 +2989,11 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     }
     auto* sortMenu = menu.addMenu(T("Menu.SortItems"));
     sortMenu->setEnabled(playlist_.size() > 1);
+    auto* descending = sortMenu->addAction(T("Menu.SortDescending"));
+    descending->setCheckable(true);
+    descending->setChecked(sortDescending_);
+    connect(descending, &QAction::toggled, this, [this](bool checked) { sortDescending_ = checked; });
+    sortMenu->addSeparator();
     auto sortItems = [this, applyOrder](int mode) {
         std::vector<int> order(playlist_.size());
         std::iota(order.begin(), order.end(), 0);
@@ -3010,7 +3016,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                 const auto y = dates.value(QString::fromStdString(items[b].path));
                 if (!x.isValid()) return false;
                 if (!y.isValid()) return true;
-                return x < y;
+                return sortDescending_ ? x > y : x < y;
             });
         }
         else {
@@ -3020,7 +3026,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                 keys.reserve(items.size());
                 for (const auto& item : items) {
                     const QFileInfo fi(QString::fromStdString(item.path));
-                    keys.push_back(mode == 4 ? fi.path() : fi.fileName());
+                    keys.push_back(mode == 4 ? fi.path() : mode == 6 ? QString::fromStdString(item.title) : fi.fileName());
                 }
             }
             QCollator collator;
@@ -3031,17 +3037,61 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
                     const auto x = items[a].durationMs, y = items[b].durationMs;
                     if (x < 0) return false;
                     if (y < 0) return true;
-                    return x < y;
+                    return sortDescending_ ? x > y : x < y;
                 }
-                return collator.compare(keys[a], keys[b]) < 0;
+                const int cmp = collator.compare(keys[a], keys[b]);
+                return sortDescending_ ? cmp > 0 : cmp < 0;
             });
         }
         for (size_t i = 0; i < targetRows.size(); ++i) order[targetRows[i]] = sorted[i];
         applyOrder(order);
     };
-    const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder", "Menu.SortModified"};
-    for (int i = 0; i < 6; ++i)
+    const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder", "Menu.SortModified", "Menu.SortTitle"};
+    for (int i = 0; i < 7; ++i)
         connect(sortMenu->addAction(T(sortKeys[i])), &QAction::triggered, this, [sortItems, i]() { sortItems(i); });
+    menu.addMenu(selectMenu);
+    menu.addSeparator();
+    // Reuse the same clipboard handlers as the playlist keyboard shortcuts.
+    const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
+    add(QString(), T("Menu.CopyItems"), [this, idx]() { copyPlaylistItems(idx); })
+        ->setEnabled(idx >= 0 || !selectedRows().empty());
+    auto* paste = add(QString(), T("Menu.PasteItems"), [this]() { pastePlaylistItems(); });
+    const auto* clipboard = QGuiApplication::clipboard()->mimeData();
+    paste->setEnabled(clipboard && clipboard->hasFormat(clipboardType));
+
+    add(QString(), T("Menu.PasteBelow"), [this, idx]() { pastePlaylistItems(idx + 1); })
+        ->setEnabled(idx >= 0 && clipboard && clipboard->hasFormat(clipboardType));
+    menu.addSeparator();
+    add(":/icons/refresh.svg", T("Menu.GetDurations"), [this]() {
+        rescanAll(true);
+        setStatus(T("Status.Rechecking"), StatusKind::Info);
+    })->setEnabled(!playlist_.empty());
+    if (idx >= 0) {
+        add(QString(), T("Menu.ItemInformation"), [this, idx]() {
+            if (idx < 0 || idx >= playlist_.size()) return;
+            const auto& item = playlist_.items()[idx];
+            QDialog dialog(this);
+            dialog.setWindowTitle(T("Menu.ItemInformation"));
+            auto* layout = new QVBoxLayout(&dialog);
+            auto* info = new QLabel(&dialog);
+            info->setTextFormat(Qt::PlainText);
+            info->setWordWrap(true);
+            info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            info->setText(T("Info.Filename") + QStringLiteral(": ") +
+                QFileInfo(QString::fromStdString(item.path)).fileName() +
+                QStringLiteral("\n\n") + T("Info.Path") + QStringLiteral(": ") +
+                QDir::toNativeSeparators(QString::fromStdString(item.path)) +
+                QStringLiteral("\n\n") + T("Info.Duration") + QStringLiteral(": ") +
+                (item.durationMs >= 0 ? QString::fromStdString(formatDuration(item.durationMs)) : T("Info.Unknown")));
+            layout->addWidget(info);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout->addWidget(buttons);
+            dialog.resize(440, 180);
+            dialog.exec();
+        });
+    }
+    add(":/icons/refresh.svg", T("Menu.Recheck"), &PlaylistDock::onRecheckFiles);
     menu.addSeparator();
     add(QString(), T("Menu.Undo"), &PlaylistDock::onUndo)->setEnabled(history_.canUndo());
     add(QString(), T("Menu.Redo"), &PlaylistDock::onRedo)->setEnabled(history_.canRedo());
@@ -3178,9 +3228,13 @@ void PlaylistDock::loadLibrary() {
     store_.backupLibrary(/*force=*/true);
 }
 
-void PlaylistDock::commitToLibrary() { library_.setActiveItems(playlist_.items()); }
+void PlaylistDock::commitToLibrary() {
+    flushExternalAutosave();
+    library_.setActiveItems(playlist_.items());
+}
 
 void PlaylistDock::activateLibraryEntry(int index) {
+    stopExternalAutosave();
     recordPlayback();
     library_.setActive(index);
     const auto& entry = library_.active();
@@ -3279,6 +3333,8 @@ void PlaylistDock::onPlaylistMenu() {
     });
     add(T("Menu.PlaylistDelete"), [this]() {
         const QString name = QString::fromStdString(library_.active().name);
+        commitToLibrary();
+        stopExternalAutosave();
         library_.remove(library_.activeIndex());
         updatePlaylistCombo();
         activateLibraryEntry(library_.activeIndex());
@@ -3557,6 +3613,12 @@ void PlaylistDock::emitVendorItemStarted() {
 }
 
 void PlaylistDock::emitPlaylistChanged(const char* reason) {
+    const QByteArray change(reason);
+    if (!externalAutosavePath_.isEmpty() && change != "loaded" &&
+        change != "switched" && change != "playlist-renamed") {
+        externalAutosaveDirty_ = true;
+        saveLibrarySoon();
+    }
     obs_data_t* d = obs_data_create();
     obs_data_set_string(d, "reason", reason);
     obs_data_set_string(d, "playlistName", library_.active().name.c_str());
@@ -3755,6 +3817,8 @@ bool PlaylistDock::loadPlaylistFile(const QString& path) {
         items = io::parseM3u(text, baseDir);
     }
 
+    flushExternalAutosave();
+    stopExternalAutosave();
     recordPlayback();
     recordUndo(T("Edit.Open"));
     QStringList toScan;
@@ -3775,6 +3839,9 @@ bool PlaylistDock::loadPlaylistFile(const QString& path) {
 }
 
 void PlaylistDock::setLoadedPlaylist(const QString& path) {
+    if (!externalAutosavePath_.isEmpty() &&
+        QFileInfo(path).canonicalFilePath() != externalAutosavePath_)
+        stopExternalAutosave();
     library_.mutableActive().sourcePath = path.toStdString();
     if (!loadedLabel_) return;
     if (path.isEmpty()) {
@@ -3810,7 +3877,55 @@ void PlaylistDock::onSavePlaylist() {
     setStatus(T("Status.Saved").arg(QFileInfo(path).fileName()), StatusKind::Success);
 }
 
-bool PlaylistDock::writePlaylistTo(const QString& path) {
+// Opt-in external autosave for the current file and session only.
+static QByteArray externalPlaylistDigest(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPlaylistBytes) return {};
+    const QByteArray bytes = file.read(kMaxPlaylistBytes + 1);
+    if (file.error() != QFileDevice::NoError || !file.atEnd() ||
+        bytes.size() > kMaxPlaylistBytes) return {};
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+}
+
+void PlaylistDock::stopExternalAutosave() {
+    externalAutosaveDirty_ = false;
+    externalAutosavePath_.clear();
+    externalAutosaveDigest_.clear();
+    externalAutosaveLock_.reset();
+}
+
+void PlaylistDock::setExternalAutosave(bool enabled) {
+    if (!enabled) {
+        flushExternalAutosave();
+        stopExternalAutosave();
+        return;
+    }
+    if (obsShutdown_ || !externalAutosavePath_.isEmpty()) return;
+    const QString path = QFileInfo(QString::fromStdString(library_.active().sourcePath)).canonicalFilePath();
+    if (path.isEmpty() || !(path.endsWith(".json", Qt::CaseInsensitive) ||
+                           path.endsWith(".m3u", Qt::CaseInsensitive) ||
+                           path.endsWith(".m3u8", Qt::CaseInsensitive))) {
+        setStatus(T("Status.AutoSaveNeedsFile"), StatusKind::Warning);
+        return;
+    }
+    auto lock = std::make_unique<QLockFile>(path + QStringLiteral(".pld-autosave.lock"));
+    lock->setStaleLockTime(0);
+    if (!lock->tryLock(0)) {
+        setStatus(T("Status.AutoSaveConflict"), StatusKind::Warning);
+        return;
+    }
+    const auto digest = externalPlaylistDigest(path);
+    if (digest.isEmpty()) {
+        setStatus(T("Status.CannotOpen"), StatusKind::Error);
+        return;
+    }
+    externalAutosavePath_ = path;
+    externalAutosaveDigest_ = digest;
+    externalAutosaveLock_ = std::move(lock);
+    externalAutosaveDirty_ = false;
+}
+
+QByteArray PlaylistDock::playlistFileBytes(const QString& path) const {
     const QFileInfo info(path);
     const std::string baseDir = info.absolutePath().toStdString();
     const bool m3u =
@@ -3819,9 +3934,51 @@ bool PlaylistDock::writePlaylistTo(const QString& path) {
         m3u ? io::toM3u(playlist_.items(), baseDir, settings_.relativePaths)
             : io::toJson(info.completeBaseName().toStdString(), playlist_.items(), baseDir,
                          settings_.relativePaths);
-    // The user's own playlist file is the most valuable thing this plugin
-    // writes; it gets the atomic path too.
-    return SettingsStore::writeAtomically(path, QByteArray::fromStdString(text));
+    return QByteArray::fromStdString(text);
+}
+
+void PlaylistDock::flushExternalAutosave() {
+    if (!externalAutosaveDirty_ || externalAutosavePath_.isEmpty()) return;
+    const QString path = externalAutosavePath_;
+    if (!externalAutosaveLock_ || !externalAutosaveLock_->isLocked() ||
+        QFileInfo(QString::fromStdString(library_.active().sourcePath)).canonicalFilePath() != path ||
+        externalPlaylistDigest(path) != externalAutosaveDigest_) {
+        stopExternalAutosave();
+        setStatus(T("Status.AutoSaveConflict"), StatusKind::Warning);
+        return;
+    }
+    const QByteArray bytes = playlistFileBytes(path);
+    if (bytes.size() > kMaxPlaylistBytes) {
+        stopExternalAutosave();
+        setStatus(T("Status.TooLarge").arg(kMaxPlaylistBytes / (1024 * 1024)), StatusKind::Error);
+        return;
+    }
+    const auto digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    if (digest != externalAutosaveDigest_ && !SettingsStore::writeAtomically(path, bytes)) {
+        stopExternalAutosave();
+        setStatus(T("Status.CannotWrite"), StatusKind::Error);
+        return;
+    }
+    externalAutosaveDigest_ = digest;
+    externalAutosaveDirty_ = false;
+}
+
+bool PlaylistDock::writePlaylistTo(const QString& path) {
+    const QFileInfo info(path);
+    const QString canonical = info.canonicalFilePath();
+    const bool ownLock = !canonical.isEmpty() && canonical == externalAutosavePath_ &&
+                         externalAutosaveLock_ && externalAutosaveLock_->isLocked();
+    const QString target = canonical.isEmpty() ? info.absoluteFilePath() : canonical;
+    QLockFile lock(target + QStringLiteral(".pld-autosave.lock"));
+    lock.setStaleLockTime(0);
+    if (!ownLock && !lock.tryLock(0)) return false;
+    const QByteArray bytes = playlistFileBytes(path);
+    if (!SettingsStore::writeAtomically(path, bytes)) return false;
+    if (ownLock) {
+        externalAutosaveDigest_ = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+        externalAutosaveDirty_ = false;
+    }
+    return true;
 }
 
 void PlaylistDock::onOpenPlaylist() {
