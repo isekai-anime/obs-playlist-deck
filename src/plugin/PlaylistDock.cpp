@@ -162,7 +162,7 @@ qreal toolbarOpticalOffsetX(const QString& resource) {
         resource.endsWith(QStringLiteral("/search.svg"))) return -2.5;
     // The visible blue circular-arrow control is the custom Loop-mode SVG, not refresh.svg.
     // Its first path identifies only that generated control; keep the other mode icons unchanged.
-    if (resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"))) return -2.5;
+    if (resource.contains(QStringLiteral("M3 10 A9 9 0 0 1 19 6"))) return -3.7;
     if (resource.endsWith(QStringLiteral("/refresh.svg"))) return -3.0;
     if (resource.contains(QStringLiteral("M2 6 H5 C10 6 14 18 19 18 H22"))) return -2.0;
     if (resource.contains(QStringLiteral("M4 10 V5 H20"))) return -1.0;
@@ -1863,9 +1863,8 @@ void PlaylistDock::updateSelectedTotals() {
     selectedTotalsLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name()));
 }
 
-void PlaylistDock::updateTransportIcons() {
+void PlaylistDock::setTransportIconState(bool paused) {
     if (!playPauseBtn_) return;
-    const bool paused = controller_.isBound() && controller_.isPaused();
     const int state = paused ? 1 : 0;
     if (state != lastTransportState_) {
         lastTransportState_ = state;
@@ -1876,6 +1875,11 @@ void PlaylistDock::updateTransportIcons() {
         const QSignalBlocker blocker(playPauseBtn_);
         playPauseBtn_->setChecked(paused);
     }
+}
+
+void PlaylistDock::updateTransportIcons() {
+    if (!playPauseBtn_) return;
+    setTransportIconState(controller_.isBound() && controller_.isPaused());
 }
 
 void PlaylistDock::updateVolume() {
@@ -2981,11 +2985,13 @@ void PlaylistDock::onPlaySelected() {
 
 void PlaylistDock::onTogglePlayPause() {
     recordPlayback(true);
-    if (!controller_.isPlaying()) engine_.resumeAfterStop();
+    // Predict the requested state before asking OBS to change it. OBS media
+    // state can lag the UI event, so paint the button from intent immediately.
+    const bool requestPause = controller_.isPlaying();
+    if (!requestPause) engine_.resumeAfterStop();
     controller_.togglePlayPause();
-    // The source reports its new state a moment later; ask again shortly so the
-    // glyph does not lie in the meantime.
-    updateTransportIcons();
+    setTransportIconState(requestPause);
+    // Reconcile with OBS after its media thread has applied the request.
     QTimer::singleShot(kDurationRetryMs, this, [this]() { updateTransportIcons(); });
 }
 
