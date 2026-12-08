@@ -280,12 +280,12 @@ void MediaSourceController::setMonitoringEnabled(bool enabled) {
 
 bool MediaSourceController::seekMs(long long ms) {
     if (!source_ || ms < 0) return false;
-    // OBS 33.0.3's FFmpeg seek path only publishes a still frame when its
-    // internal decoder pause flag is set (v_seek_cb). Reassert pause before
-    // queuing a seek so the media thread handles it through that paused path.
-    if (kind_ == pld::SourceKind::Ffmpeg && isPaused())
+    const bool refreshPausedFfmpeg = kind_ == pld::SourceKind::Ffmpeg && isPaused();
+    if (refreshPausedFfmpeg)
         obs_source_media_play_pause(source_, true);
     obs_source_media_set_time(source_, static_cast<int64_t>(ms));
+    if (refreshPausedFfmpeg)
+        obs_source_show_preloaded_video(source_);
     return true;
 }
 
