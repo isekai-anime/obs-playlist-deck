@@ -208,7 +208,6 @@ private:
     void updateTotals();
     void updateSelectedTotals();
     void setTransportIconState(bool paused);
-    void refreshPausedSeekFrame(qint64 target, qint64 previous, quint64 generation, int attempts = 0);
     void updateTransportIcons();
     void updateMuteButton();
     void updateVolume();
@@ -361,7 +360,6 @@ private:
     QPushButton* playPauseBtn_ = nullptr;
     QPushButton* muteBtn_ = nullptr;
     int lastTransportState_ = -1; // 1 playing, 0 not, -1 unknown: skip identical repaints
-    quint64 pausedSeekGeneration_ = 0;
     QPushButton* undoBtn_ = nullptr;
     QTimer* uiTimer_ = nullptr;
     QTimer* statusTimer_ = nullptr;

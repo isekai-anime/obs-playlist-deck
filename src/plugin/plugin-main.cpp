@@ -37,10 +37,14 @@ static void on_frontend_event(enum obs_frontend_event event, void*) {
     case OBS_FRONTEND_EVENT_FINISHED_LOADING:
         // The dock already exists (registered from obs_module_load); only now is
         // there a scene collection to bind to.
+        MediaSourceController::recoverPausedSeekModes();
         if (g_dock) g_dock->frontendLoaded();
         break;
-    case OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED:
     case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+        MediaSourceController::recoverPausedSeekModes();
+        if (g_dock) g_dock->refreshSources();
+        break;
+    case OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED:
     case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
         if (g_dock) g_dock->refreshSources();
         break;

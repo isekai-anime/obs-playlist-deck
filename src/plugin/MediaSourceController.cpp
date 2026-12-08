@@ -7,6 +7,36 @@
 
 using pld::SourceKind;
 
+namespace {
+constexpr const char* kPausedSeekMode = "playlist_deck_r60_paused_seek_original_deinterlace";
+void restoreSeekMode(obs_source_t* source) {
+    if (!source) return;
+    obs_data_t* data = obs_source_get_private_settings(source);
+    if (!data) return;
+    if (obs_data_has_user_value(data, kPausedSeekMode)) {
+        const auto saved = obs_data_get_int(data, kPausedSeekMode);
+        if (saved > OBS_DEINTERLACE_MODE_DISABLE && saved <= OBS_DEINTERLACE_MODE_YADIF_2X &&
+            obs_source_get_deinterlace_mode(source) == OBS_DEINTERLACE_MODE_DISABLE)
+            obs_source_set_deinterlace_mode(source, static_cast<obs_deinterlace_mode>(saved));
+        obs_data_erase(data, kPausedSeekMode);
+    }
+    obs_data_release(data);
+}
+} // namespace
+
+void MediaSourceController::recoverPausedSeekModes() {
+    obs_enum_sources([](void*, obs_source_t* source) -> bool {
+        restoreSeekMode(source);
+        return true;
+    }, nullptr);
+}
+
+void MediaSourceController::restorePausedSeekMode() { restoreSeekMode(source_); }
+
+void MediaSourceController::reconcilePausedSeekMode() {
+    if (source_ && !isPaused()) restorePausedSeekMode();
+}
+
 std::vector<std::string> MediaSourceController::listMediaSources() {
     std::vector<std::string> out;
     auto cb = [](void* param, obs_source_t* src) -> bool {
@@ -93,6 +123,7 @@ void MediaSourceController::bind(const std::string& sourceName) {
 }
 
 void MediaSourceController::unbind() {
+    restorePausedSeekMode();
     if (source_) {
         signal_handler_t* sh = obs_source_get_signal_handler(source_);
         if (sh) {
@@ -122,6 +153,7 @@ void MediaSourceController::unbind() {
 // startup had nothing to compare against either.
 bool MediaSourceController::writeFile(const std::string& path) {
     if (!source_) return false;
+    restorePausedSeekMode();
     obs_data_t* settings = obs_source_get_settings(source_);
     if (!settings) return false;
     switch (kind_) {
@@ -229,6 +261,7 @@ bool MediaSourceController::isPaused() const {
 }
 
 void MediaSourceController::play() {
+    restorePausedSeekMode();
     if (source_) obs_source_media_play_pause(source_, false);
 }
 void MediaSourceController::pause() {
@@ -239,12 +272,14 @@ void MediaSourceController::togglePlayPause() {
     if (obs_source_media_get_state(source_) == OBS_MEDIA_STATE_PLAYING)
         obs_source_media_play_pause(source_, true);
     else
-        obs_source_media_play_pause(source_, false);
+        play();
 }
 void MediaSourceController::stop() {
+    restorePausedSeekMode();
     if (source_) obs_source_media_stop(source_);
 }
 void MediaSourceController::restart() {
+    restorePausedSeekMode();
     if (source_) obs_source_media_restart(source_);
 }
 
@@ -280,13 +315,22 @@ void MediaSourceController::setMonitoringEnabled(bool enabled) {
 
 bool MediaSourceController::seekMs(long long ms) {
     if (!source_ || ms < 0) return false;
+    if (kind_ == SourceKind::Ffmpeg && isPaused()) {
+        const auto mode = obs_source_get_deinterlace_mode(source_);
+        if (mode != OBS_DEINTERLACE_MODE_DISABLE) {
+            obs_data_t* data = obs_source_get_private_settings(source_);
+            if (data) {
+                // Persist recovery metadata alongside the source, before disabling.
+                // A collection saved while paused can recover the original mode on load.
+                obs_data_set_int(data, kPausedSeekMode, static_cast<int>(mode));
+                obs_source_set_deinterlace_mode(source_, OBS_DEINTERLACE_MODE_DISABLE);
+                obs_data_release(data);
+            }
+        }
+    } else {
+        restorePausedSeekMode();
+    }
     obs_source_media_set_time(source_, static_cast<int64_t>(ms));
-    return true;
-}
-
-bool MediaSourceController::showPausedSeekFrame() {
-    if (!source_ || kind_ != pld::SourceKind::Ffmpeg || !isPaused()) return false;
-    obs_source_show_preloaded_video(source_);
     return true;
 }
 

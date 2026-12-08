@@ -2107,6 +2107,7 @@ void PlaylistDock::captureDuration() {
 
 void PlaylistDock::onMediaStarted() {
     if (obsShutdown_ || !controller_.isBound()) return;
+    controller_.reconcilePausedSeekMode();
     // Tells the engine the clip it handed over is really playing, which is what
     // lets it tell a real end from the outgoing clip's (see mediaEnded()).
     engine_.mediaStarted();
@@ -3110,42 +3111,10 @@ void PlaylistDock::onSeekReleased() {
     const long long dur = controller_.currentDurationMs();
     if (dur <= 0) return;
     const long long target = dur * seek_->sliderPosition() / 1000;
-    const long long previous = controller_.currentTimeMs();
-    const bool pausedFfmpeg = controller_.isPaused() &&
-        controller_.kind() == pld::SourceKind::Ffmpeg;
     if (controller_.seekMs(target)) {
         static_cast<SeekSlider*>(seek_)->expectPosition(target);
         timeLabel_->setText(seekTimeText(target, dur));
-        if (pausedFfmpeg) {
-            const quint64 generation = ++pausedSeekGeneration_;
-            QTimer::singleShot(16, this, [this, target, previous, generation]() {
-                refreshPausedSeekFrame(target, previous, generation);
-            });
-        }
     }
-}
-
-void PlaylistDock::refreshPausedSeekFrame(qint64 target, qint64 previous,
-                                          quint64 generation, int attempts) {
-    if (obsShutdown_ || generation != pausedSeekGeneration_ ||
-        !controller_.isPaused() || controller_.kind() != pld::SourceKind::Ffmpeg)
-        return;
-
-    const qint64 current = controller_.currentTimeMs();
-    // OBS updates its media clock while decoding the seek frame; the seek
-    // callback completes immediately after that clock update on the media
-    // thread. Wait for a changed position that moved toward the requested time
-    // before enabling the newly supplied preloaded frame for rendering.
-    const bool decoderReachedSeek = current >= 0 && current != previous &&
-        (qAbs(current - target) <= 250 || qAbs(current - target) < qAbs(previous - target));
-    if (decoderReachedSeek) {
-        controller_.showPausedSeekFrame();
-        return;
-    }
-    if (attempts >= 75) return;
-    QTimer::singleShot(16, this, [this, target, previous, generation, attempts]() {
-        refreshPausedSeekFrame(target, previous, generation, attempts + 1);
-    });
 }
 
 // ---- Playlist library ----------------------------------------------------
@@ -3581,6 +3550,7 @@ void PlaylistDock::recordPlayback(bool force) {
 }
 void PlaylistDock::onTick() {
     if (obsShutdown_ || !seek_) return;
+    controller_.reconcilePausedSeekMode();
     if (seekPreview_) {
         seekPreview_->validateTarget();
         if (!obsShutdown_ && settings_.chapterAutoSkip && controller_.isPlaying() && !seek_->isSliderDown() && playlist_.currentIndex() >= 0) {
