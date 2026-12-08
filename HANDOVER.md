@@ -39,3 +39,6 @@ Windows Run 48079550399 成功、Artifact 16176218362、ZIP PlaylistDeck-R63-Win
 
 ## R63本番配布進捗
 ユーザー実行結果: OBS_Isekai_New、OBS_MainBackup、OBS_PlaylistDeckのR63更新・SHA照合成功。MIX1・Longと合わせ5/8環境配置済み。Mix2・Conan・UpdateBackupは起動中でスキップ。異世界新作は予備→本番への切替前にServiceMatch/ServerMatch/TypeMatch/StreamKeyMatch全Trueを確認し、ユーザーがR63本番配信成功を報告。次は配信・録画していないことを確認後にUpdateBackupを終了し、既存R63一括更新コマンドを再利用。配信中の本番は維持。旧通常版の異世界新作キー修正は保留。MainBackup/PlaylistDeckの起動確認は未実施。
+
+## 最優先訂正：R63フォント回帰・R64復旧候補
+R62の正式実機成功品は R62-FontRounding、Run 48064267565、workflow .github/workflows/r62-font-rounding-windows.yml、製品SHA 170ce578ffd498eb83c9fb69428a3ffeb8ddc2f0。過去記載の7cb65aecを正式正本とした判断は誤りで撤回。7cb65aecは不採用12%拡大版で、R63にその回帰が混入した。R63コピー成功は維持するが正式正本としては不採用。R64は正しい170ce578を親としR63の成功済みクリップボード処理のみ移植。製品SHA 28760c1387f2f4f776da8937fce876198227167f、ブランチ r64-font-clipboard、ワークフローコミット 118090c617102ea18f7f1539b5aae7d6ff8de850。ItemDelegate完全一致、移植逆差分で元R62完全一致、R63コピー/貼付/キー処理完全一致、高さ固定保持を静的比較で確認。既存FontRoundingワークフローを同名パスで再利用し製品SHA固定。実行は手動のみ。R64ビルド・実機未確認。異世界新作のR63配信は維持し、他のR63配布中止。R64成功後にMIX1とLong等の非配信環境でフォント・別OBS間コピー両方を確認してから配布。
