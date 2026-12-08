@@ -33,3 +33,6 @@ handoverブランチは記録専用で製品正本ではない。今後、実機
 ## R62配布・R63修正候補（追記）
 R62の実際のWindowsビルド対象SHAは 7cb65aec128cbb4ead1ab94266d58f7099fd0a31（R61高さ固定を維持）。以前記載の170ce578は途中コミット。正式正本は7cb65aec。MIX1実機成功、異世界新作表示成功、異世界ロング・OBS_PlaylistDeck・OBS_MainBackupはDLL/言語配置とSHA照合成功、起動未確認。MIX2・コナン・OBS_UpdateBackupは起動中につき更新保留。異世界新作本番・予備の保存済みキー一致、通常版旧OBSの異世界新作キー修正は旧OBS終了後に保留。認証情報は記録しない。
 R62右クリックのDeck間コピー貼り付けはユーザー成功報告あり、Ctrl+C失敗。ソース調査でCtrl+C/V未実装と貼り付け時重複防止漏れを確認。ユーザー承認によりR63で修正。製品SHA 441fcb69777e7bfe918007d20f4910c1fc176115、ブランチ r63-clipboard-shortcuts、ワークフローコミット 515f9b78873acf6860cfc822f1b587b32e06aa6e。既存r62-windows.ymlを同名のまま専用ブランチで流用、製品SHA固定、手動dispatchのみ、35分/並列2維持。R63は未ビルド・未実機確認、R62正本を上書きしない。検索欄のテキスト操作はリスト限定イベント処理で保護。既存右クリック・最下部追加・メタデータ・Undoを維持。次: ユーザー手動Run workflow（既存R62 Windows画面でr63-clipboard-shortcuts選択）、結果確認・ZIP提供・成功済み方式によるMIX1限定実機確認。
+
+## 最新状態：R63 ビルド・別OBS間実機確認成功
+Windows Run 48079550399 成功、Artifact 16176218362、ZIP PlaylistDeck-R63-Windows.zip、外側SHA256 6A8394A3CC95FCC9AF2AE78C3A88AF5EB29CF39109E9CFA422D53F54B7BFBC72。既存回帰試験・Windowsビルド・パッケージ照合成功。MIX1と異世界ロングへR63適用。ユーザーがMIX1のCtrl+C→ロングのCtrl+Vの成功を報告。以前のMIX1→異世界新作での失敗は貼付先がR62だったことと整合し、R63同士では再現せず。今回の別OBS間操作は合格。その他の項目はユーザー『多分OK』との暫定報告（重複ON/OFF・検索欄などの個別確証なし）。R63を最新の動作確認済み候補として維持し、全条件の正式認定と本番配布は別途確認。R64不要。配信中環境は停止・変更しない。残りのR63適用対象は異世界新作、MIX2、コナン、OBS_UpdateBackup、OBS_PlaylistDeck、OBS_MainBackup。R62以前の正本・バックアップ維持。
