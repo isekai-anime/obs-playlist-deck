@@ -207,6 +207,7 @@ private:
     void updateNowPlayingTitle();
     void updateTotals();
     void updateSelectedTotals();
+    void setTransportIconState(bool paused);
     void updateTransportIcons();
     void updateMuteButton();
     void updateVolume();
