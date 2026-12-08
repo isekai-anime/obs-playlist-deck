@@ -74,6 +74,7 @@ public:
     void togglePlayPause();
     void restart();
     bool seekMs(long long ms);
+    bool showPausedSeekFrame();
 
     // Whether the bound source is part of the scene currently on air. This is
     // what "off air" means for the staged-clip rule (see Staging.hpp): the
