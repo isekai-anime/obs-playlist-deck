@@ -967,8 +967,8 @@ void PlaylistDock::refreshStreamProfile() {
     char* raw = obs_frontend_get_current_profile();
     QString name = raw ? QString::fromUtf8(raw) : QString();
     bfree(raw);
-    if (name == QStringLiteral("コナン２") || name == QStringLiteral("コナン2"))
-        name = QStringLiteral("コナン");
+    if (name == QStringLiteral("\u30b3\u30ca\u30f3\uff12") || name == QStringLiteral("\u30b3\u30ca\u30f32"))
+        name = QStringLiteral("\u30b3\u30ca\u30f3");
     static_cast<StreamProfileLabel*>(streamProfile_.data())->setProfileName(name);
 }
 
