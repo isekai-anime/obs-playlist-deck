@@ -2468,18 +2468,23 @@ void PlaylistDock::onRedo() {
 }
 
 void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destination) {
+    const int before = playlist_.size();
+    int unsupported = 0, duplicates = 0;
     QStringList added;
     std::set<std::string> known;
     for (const auto& it : playlist_.items()) known.insert(it.path);
     for (const auto& f : paths) {
         const std::string p = f.toStdString();
-        if (!mediapath::isMediaFile(p)) continue;
+        if (!mediapath::isMediaFile(p)) { ++unsupported; continue; }
         // The same file twice in one playlist helps nobody, and a watched folder
         // would otherwise add its contents again on every change.
-        if (settings_.preventDuplicateAdds && known.count(p)) continue;
+        if (settings_.preventDuplicateAdds && known.count(p)) { ++duplicates; continue; }
         known.insert(p);
         added << f;
     }
+    blog(LOG_INFO, "[pld-add-r72] input=%lld before=%d accepted=%lld unsupported=%d duplicates=%d preventDuplicates=%d destination=%d",
+         static_cast<long long>(paths.size()), before, static_cast<long long>(added.size()),
+         unsupported, duplicates, static_cast<int>(settings_.preventDuplicateAdds), destination);
     if (added.isEmpty()) return;
     if (undoable) recordUndo(T("Edit.Add"));
     const bool insertAtDrop = destination >= 0;
@@ -2492,6 +2497,7 @@ void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destina
     }
     engine_.playlistChanged();
     rebuildList();
+    blog(LOG_INFO, "[pld-add-r72] after=%d model=%d", playlist_.size(), model_ ? model_->rowCount() : -1);
     if (insertAtDrop) {
         if (auto* selection = list_->selectionModel()) {
             selection->clearSelection();
@@ -2648,6 +2654,7 @@ void PlaylistDock::onAddFiles() {
         T("Dlg.MediaFilter") +
             QStringLiteral(" (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mpg *.mpeg *.ts *.flv *.wmv "
                            "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.3gp);;All files (*)"));
+    blog(LOG_INFO, "[pld-add-r72] dialog input=%lld", static_cast<long long>(files.size()));
     if (files.isEmpty()) return;
     settings_.lastDir = QFileInfo(files.first()).absolutePath();
     saveSettings();
@@ -2664,6 +2671,7 @@ void PlaylistDock::onAddFolder() {
 }
 
 void PlaylistDock::onFilesDropped(const QStringList& paths, int destination) {
+    blog(LOG_INFO, "[pld-add-r72] drop input=%lld destination=%d", static_cast<long long>(paths.size()), destination);
     // Explorer may supply a multi-file drop in selection/lexical order.
     // Sort only the incoming batch, using the same natural filename order
     // as the existing Sort Items menu; preserve the drop boundary.
