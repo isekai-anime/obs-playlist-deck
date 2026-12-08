@@ -18,6 +18,7 @@
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/bmem.h>
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -774,15 +775,21 @@ void PlaylistDock::setupFloatingAppearance() {
             "QPushButton:hover { background:#b63d3d; }"));
         auto* row = new QHBoxLayout(bar);
         row->setContentsMargins(9, 0, 2, 0);
-        row->setSpacing(8);
+        row->setSpacing(3);
         auto* title = new QLabel(dock->windowTitle(), bar);
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
-        title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        row->addWidget(title, 1);
+        title->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+        row->addWidget(title);
+        streamProfile_ = new QLabel(bar);
+        streamProfile_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#dddddd; font-size:12px; font-weight:400; background:transparent; }"));
+        streamProfile_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+        row->addWidget(streamProfile_);
+        row->addStretch(1);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
-        indicatorRow->setSpacing(3);
+        indicatorRow->setSpacing(1);
         streamDot_ = new QLabel(indicator);
         streamDot_->setFixedWidth(10);
         streamDot_->setAlignment(Qt::AlignCenter);
@@ -916,8 +923,19 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
     streamDot_->setText(streamDotLit_ ? QStringLiteral("\u25cf") : QString());
 }
 
+void PlaylistDock::refreshStreamProfile() {
+    if (obsShutdown_ || !streamReady_ || !streamProfile_) return;
+    char* raw = obs_frontend_get_current_profile();
+    QString name = raw ? QString::fromUtf8(raw) : QString();
+    bfree(raw);
+    if (name == QStringLiteral("コナン２") || name == QStringLiteral("コナン2"))
+        name = QStringLiteral("コナン");
+    if (streamProfile_->text() != name) streamProfile_->setText(name);
+}
+
 void PlaylistDock::frontendLoaded() {
     streamReady_ = true;
+    refreshStreamProfile();
     streamStarted_ = obs_frontend_streaming_active();
     refreshStreamStatus();
     refreshSources();

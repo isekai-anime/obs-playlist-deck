@@ -54,8 +54,13 @@ static void on_frontend_event(enum obs_frontend_event event, void*) {
         if (g_dock) g_dock->refreshSources();
         break;
     case OBS_FRONTEND_EVENT_SCENE_LIST_CHANGED:
-    case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
         if (g_dock) g_dock->refreshSources();
+        break;
+    case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
+        if (g_dock) {
+            g_dock->refreshStreamProfile();
+            g_dock->refreshSources();
+        }
         break;
     case OBS_FRONTEND_EVENT_SCENE_CHANGED:
         // The scene on air changed, so the bound source may just have left
