@@ -829,14 +829,14 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         row->addWidget(title, 0, Qt::AlignVCenter);
-        // Equal flexible gaps surround a capped, left-aligned profile column.
-        // The gaps collapse at narrow widths before the name is elided.
-        row->addStretch(1);
+        // Keep title, profile and stream state together, with a small fixed gap.
+        // Only the capped profile column shrinks when the window narrows.
+        row->addSpacing(6);
         streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#eeeeee; font-size:14px; font-weight:600; background:transparent; }"));
         streamProfile_->setMaximumWidth(138);
-        row->addWidget(streamProfile_.data(), 4);
-        row->addStretch(1);
+        row->addWidget(streamProfile_.data(), 1);
+        row->addSpacing(6);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
@@ -854,7 +854,7 @@ void PlaylistDock::setupFloatingAppearance() {
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(indicator, 0, Qt::AlignVCenter);
-        row->addStretch(1);
+        row->addStretch(10);
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
         opacity->setSingleStep(1);
