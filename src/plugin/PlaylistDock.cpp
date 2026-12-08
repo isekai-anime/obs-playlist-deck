@@ -59,6 +59,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -1051,6 +1052,22 @@ void PlaylistDock::clearResizeHover() {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // Only the focused playlist handles entry clipboard shortcuts. Text fields
+    // (including search) keep their normal native copy and paste behavior.
+    if (list_ && watched == list_ && list_->hasFocus() && !obsShutdown_ &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        const bool copy = key->matches(QKeySequence::Copy);
+        const bool paste = key->matches(QKeySequence::Paste);
+        if (copy || paste) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                if (copy) copyPlaylistItems(-1);
+                else pastePlaylistItems();
+            }
+            return true;
+        }
+    }
     // A right click on the mute button controls only the program output.
     // Consume both mouse events so no left-click toggle or menu is generated.
     if (muteBtn_ && watched == muteBtn_ && !obsShutdown_) {
@@ -1505,6 +1522,7 @@ void PlaylistDock::buildUi() {
     // ---- The list, which is what the dock is for --------------------------
     model_ = new PlaylistModel(this);
     list_ = new PlaylistView();
+    list_->installEventFilter(this);
     list_->setModel(model_);
     // Preserve the standard delayed item tooltip; scope the PotPlayer colors to this view.
     list_->setStyleSheet(QStringLiteral("QToolTip { background-color:#F8F8F8; color:#404040; border:1px solid #B0B0B0; }"));
@@ -2668,6 +2686,85 @@ void PlaylistDock::onItemRenamed(int index, const QString& title) {
     emitPlaylistChanged("renamed");
 }
 
+void PlaylistDock::copyPlaylistItems(int idx) {
+    if (!list_ || !model_ || obsShutdown_) return;
+    const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
+    auto rows = selectedRows();
+    if (idx >= 0 && !std::binary_search(rows.begin(), rows.end(), idx)) rows = {idx};
+    if (rows.empty() || rows.size() > 10000) return;
+    QJsonArray entries;
+    QStringList paths;
+    for (int row : rows) {
+        if (row < 0 || row >= playlist_.size()) continue;
+        const auto& item = playlist_.items()[row];
+        const auto path = QString::fromStdString(item.path);
+        const auto title = QString::fromStdString(item.title);
+        if (path.size() > 4096 || title.size() > 4096) return;
+        QJsonObject entry;
+        entry["path"] = path;
+        entry["title"] = title;
+        entry["durationMs"] = QString::number(item.durationMs);
+        entries.append(entry);
+        paths << QDir::toNativeSeparators(path);
+    }
+    const QByteArray payload = QJsonDocument(entries).toJson(QJsonDocument::Compact);
+    if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
+    auto* mime = new QMimeData;
+    mime->setData(clipboardType, payload);
+    mime->setText(paths.join(QLatin1Char('\n')));
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
+
+void PlaylistDock::pastePlaylistItems() {
+    if (!list_ || !model_ || obsShutdown_) return;
+    const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
+    const auto* mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime || !mime->hasFormat(clipboardType)) return;
+    const QByteArray payload = mime->data(clipboardType);
+    if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
+    const auto doc = QJsonDocument::fromJson(payload);
+    if (!doc.isArray() || doc.array().size() > 10000) return;
+    std::vector<PlaylistItem> accepted;
+    QStringList scan;
+    std::set<std::string> known;
+    for (const auto& item : playlist_.items()) known.insert(item.path);
+    for (const auto& value : doc.array()) {
+        if (!value.isObject()) continue;
+        const auto obj = value.toObject();
+        const auto path = obj.value("path").toString();
+        const auto title = obj.value("title").toString();
+        if (path.isEmpty() || path.size() > 4096 || title.size() > 4096 ||
+            path.contains(QChar(0)) || !QFileInfo(path).isAbsolute()) continue;
+        const auto p = path.toStdString();
+        if (!mediapath::isMediaFile(p)) continue;
+        if (settings_.preventDuplicateAdds && known.count(p)) continue;
+        known.insert(p);
+        bool ok = false;
+        auto duration = obj.value("durationMs").toString().toLongLong(&ok);
+        if (!ok || duration < -1 || duration > 31536000000LL) duration = -1;
+        accepted.push_back(PlaylistItem{p, title.isEmpty() ? mediapath::fileStem(p) : title.toStdString(), duration});
+        scan << path;
+    }
+    if (accepted.empty()) return;
+    recordUndo(T("Edit.Add"));
+    const int first = playlist_.size();
+    int at = first;
+    for (const auto& item : accepted) playlist_.insert(at++, item);
+    engine_.playlistChanged();
+    rebuildList();
+    if (auto* selection = list_->selectionModel()) {
+        selection->clearSelection();
+        selection->setCurrentIndex(model_->index(first, 0), QItemSelectionModel::NoUpdate);
+        for (int row = first; row < at; ++row)
+            if (!list_->isRowHidden(row))
+                selection->select(model_->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+    updateNowPlaying();
+    emitPlaylistChanged("added");
+    setStatus(T("Status.Added").arg(accepted.size()), StatusKind::Success);
+    startScan(scan);
+}
+
 void PlaylistDock::onContextMenu(const QPoint& pos) {
     if (!list_ || !model_) return;
     QMenu menu(this);
@@ -2681,78 +2778,11 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         return action;
     };
 
-    // Clipboard contains playlist entries, not file contents. Use a bounded
-    // private MIME payload to preserve title and duration across Deck instances.
+    // Reuse the same clipboard handlers as the playlist keyboard shortcuts.
     const auto clipboardType = QStringLiteral("application/x-playlist-deck-items+json");
-    add(QString(), T("Menu.CopyItems"), [this, idx, clipboardType]() {
-        auto rows = selectedRows();
-        if (idx >= 0 && !std::binary_search(rows.begin(), rows.end(), idx)) rows = {idx};
-        if (rows.empty() || rows.size() > 10000) return;
-        QJsonArray entries;
-        QStringList paths;
-        for (int row : rows) {
-            if (row < 0 || row >= playlist_.size()) continue;
-            const auto& item = playlist_.items()[row];
-            const auto path = QString::fromStdString(item.path);
-            const auto title = QString::fromStdString(item.title);
-            if (path.size() > 4096 || title.size() > 4096) return;
-            QJsonObject entry;
-            entry["path"] = path;
-            entry["title"] = title;
-            entry["durationMs"] = QString::number(item.durationMs);
-            entries.append(entry);
-            paths << QDir::toNativeSeparators(path);
-        }
-        const QByteArray payload = QJsonDocument(entries).toJson(QJsonDocument::Compact);
-        if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
-        auto* mime = new QMimeData;
-        mime->setData(clipboardType, payload);
-        mime->setText(paths.join(QLatin1Char('\n')));
-        QGuiApplication::clipboard()->setMimeData(mime);
-    })->setEnabled(idx >= 0 || !selectedRows().empty());
-    auto* paste = add(QString(), T("Menu.PasteItems"), [this, clipboardType]() {
-        const auto* mime = QGuiApplication::clipboard()->mimeData();
-        if (!mime || !mime->hasFormat(clipboardType)) return;
-        const QByteArray payload = mime->data(clipboardType);
-        if (payload.isEmpty() || payload.size() > 4 * 1024 * 1024) return;
-        const auto doc = QJsonDocument::fromJson(payload);
-        if (!doc.isArray() || doc.array().size() > 10000) return;
-        std::vector<PlaylistItem> accepted;
-        QStringList scan;
-        for (const auto& value : doc.array()) {
-            if (!value.isObject()) continue;
-            const auto obj = value.toObject();
-            const auto path = obj.value("path").toString();
-            const auto title = obj.value("title").toString();
-            if (path.isEmpty() || path.size() > 4096 || title.size() > 4096 ||
-                path.contains(QChar(0)) || !QFileInfo(path).isAbsolute()) continue;
-            const auto p = path.toStdString();
-            if (!mediapath::isMediaFile(p)) continue;
-            bool ok = false;
-            auto duration = obj.value("durationMs").toString().toLongLong(&ok);
-            if (!ok || duration < -1 || duration > 31536000000LL) duration = -1;
-            accepted.push_back(PlaylistItem{p, title.isEmpty() ? mediapath::fileStem(p) : title.toStdString(), duration});
-            scan << path;
-        }
-        if (accepted.empty()) return;
-        recordUndo(T("Edit.Add"));
-        const int first = playlist_.size();
-        int at = first;
-        for (const auto& item : accepted) playlist_.insert(at++, item);
-        engine_.playlistChanged();
-        rebuildList();
-        if (auto* selection = list_->selectionModel()) {
-            selection->clearSelection();
-            selection->setCurrentIndex(model_->index(first, 0), QItemSelectionModel::NoUpdate);
-            for (int row = first; row < at; ++row)
-                if (!list_->isRowHidden(row))
-                    selection->select(model_->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
-        }
-        updateNowPlaying();
-        emitPlaylistChanged("added");
-        setStatus(T("Status.Added").arg(accepted.size()), StatusKind::Success);
-        startScan(scan);
-    });
+    add(QString(), T("Menu.CopyItems"), [this, idx]() { copyPlaylistItems(idx); })
+        ->setEnabled(idx >= 0 || !selectedRows().empty());
+    auto* paste = add(QString(), T("Menu.PasteItems"), [this]() { pastePlaylistItems(); });
     const auto* clipboard = QGuiApplication::clipboard()->mimeData();
     paste->setEnabled(clipboard && clipboard->hasFormat(clipboardType));
 

@@ -180,6 +180,8 @@ private slots:
     void onFindMoved();
     void onItemRenamed(int index, const QString& title);
     void onContextMenu(const QPoint& pos);
+    void copyPlaylistItems(int idx);
+    void pastePlaylistItems();
     void onSeekReleased();
     void onUpdateResult(const QString& body, const QString& error, bool manual);
     // Playlist library.
