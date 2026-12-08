@@ -1,11 +1,11 @@
 # Windows-only adaptation of the upstream v1.4.2 build workflow.
-name: Playlist Deck R62 Windows
+name: Playlist Deck R63 Windows
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: playlist-deck-r62-windows
+  group: playlist-deck-r63-windows
   cancel-in-progress: false
 env:
   OBS_VERSION: "33.0.3"
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 817abb33e1830889a1deeb874658b316bba03c7c
+          ref: 441fcb69777e7bfe918007d20f4910c1fc176115
           persist-credentials: false
       - name: Configure existing core tests
         run: cmake -B core-test -S . -A x64 -DBUILD_PLUGIN=OFF -DBUILD_TESTS=ON
@@ -167,7 +167,7 @@ jobs:
           Get-FileHash obs-playlist-deck-windows.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  obs-playlist-deck-windows.zip" } | Set-Content SHA256.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: PlaylistDeck-R62-Windows
+          name: PlaylistDeck-R63-Windows
           path: |
             obs-playlist-deck-windows.zip
             SHA256.txt
