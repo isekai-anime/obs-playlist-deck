@@ -75,3 +75,14 @@ TEST_CASE("naturalLess reads numbers the way people do") {
     CHECK_FALSE(naturalLess("a", "a"));
     CHECK(naturalLess("track 9 - end", "track 10 - start"));
 }
+
+TEST_CASE("duplicate path keys normalize ordinary Windows path spelling only") {
+    CHECK(duplicatePathKey("D:\\Anime\\01.MKV") == duplicatePathKey("d:/anime/01.mkv"));
+    CHECK(duplicatePathKey("\\\\NAS\\Share\\01.mkv") == duplicatePathKey("//nas/share/01.mkv"));
+    CHECK(duplicatePathKey("D:/Anime/01.mkv") != duplicatePathKey("D:/Anime/02.mkv"));
+    CHECK(duplicatePathKey("D:/Anime/01.mkv") != duplicatePathKey("D:/Other/01.mkv"));
+    CHECK(duplicatePathKey("D:/Anime/01.mkv") != duplicatePathKey("E:/Anime/01.mkv"));
+    CHECK(duplicatePathKey("https://host/A.mp4") != duplicatePathKey("https://host/a.mp4"));
+    CHECK(duplicatePathKey("/media/A.mp4") != duplicatePathKey("/media/a.mp4"));
+    CHECK(duplicatePathKey("\\\\?\\D:\\Anime\\01.mkv") == "\\\\?\\D:\\Anime\\01.mkv");
+}

@@ -2470,14 +2470,14 @@ void PlaylistDock::onRedo() {
 void PlaylistDock::addPaths(const QStringList& paths, bool undoable, int destination) {
     QStringList added;
     std::set<std::string> known;
-    for (const auto& it : playlist_.items()) known.insert(it.path);
+    for (const auto& it : playlist_.items()) known.insert(mediapath::duplicatePathKey(it.path));
     for (const auto& f : paths) {
         const std::string p = f.toStdString();
         if (!mediapath::isMediaFile(p)) continue;
         // The same file twice in one playlist helps nobody, and a watched folder
         // would otherwise add its contents again on every change.
-        if (settings_.preventDuplicateAdds && known.count(p)) continue;
-        known.insert(p);
+        if (settings_.preventDuplicateAdds && known.count(mediapath::duplicatePathKey(p))) continue;
+        known.insert(mediapath::duplicatePathKey(p));
         added << f;
     }
     if (added.isEmpty()) return;
@@ -2863,7 +2863,7 @@ void PlaylistDock::pastePlaylistItems(int destination) {
     std::vector<PlaylistItem> accepted;
     QStringList scan;
     std::set<std::string> known;
-    for (const auto& item : playlist_.items()) known.insert(item.path);
+    for (const auto& item : playlist_.items()) known.insert(mediapath::duplicatePathKey(item.path));
     for (const auto& value : doc.array()) {
         if (!value.isObject()) continue;
         const auto obj = value.toObject();
@@ -2873,8 +2873,8 @@ void PlaylistDock::pastePlaylistItems(int destination) {
             path.contains(QChar(0)) || !QFileInfo(path).isAbsolute()) continue;
         const auto p = path.toStdString();
         if (!mediapath::isMediaFile(p)) continue;
-        if (settings_.preventDuplicateAdds && known.count(p)) continue;
-        known.insert(p);
+        if (settings_.preventDuplicateAdds && known.count(mediapath::duplicatePathKey(p))) continue;
+        known.insert(mediapath::duplicatePathKey(p));
         bool ok = false;
         auto duration = obj.value("durationMs").toString().toLongLong(&ok);
         if (!ok || duration < -1 || duration > 31536000000LL) duration = -1;
@@ -3049,11 +3049,11 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     add(QString(), T("Menu.RemoveDuplicateItems"), [this]() {
         std::set<std::string> seen;
         const int current = playlist_.currentIndex();
-        if (current >= 0 && current < playlist_.size()) seen.insert(playlist_.items()[current].path);
+        if (current >= 0 && current < playlist_.size()) seen.insert(mediapath::duplicatePathKey(playlist_.items()[current].path));
         std::vector<int> rows;
         for (int row = 0; row < playlist_.size(); ++row) {
             if (row == current) continue;
-            if (!seen.insert(playlist_.items()[row].path).second) rows.push_back(row);
+            if (!seen.insert(mediapath::duplicatePathKey(playlist_.items()[row].path)).second) rows.push_back(row);
         }
         removeRows(std::move(rows));
     })->setEnabled(playlist_.size() > 1);
@@ -3566,10 +3566,10 @@ void PlaylistDock::scanWatchFolder() {
     if (found.isEmpty()) return;
 
     std::set<std::string> known;
-    for (const auto& it : playlist_.items()) known.insert(it.path);
+    for (const auto& it : playlist_.items()) known.insert(mediapath::duplicatePathKey(it.path));
     QStringList fresh;
     for (const QString& path : found)
-        if (!known.count(path.toStdString())) fresh << path;
+        if (!known.count(mediapath::duplicatePathKey(path.toStdString()))) fresh << path;
     if (fresh.isEmpty()) return;
 
     addPaths(fresh);

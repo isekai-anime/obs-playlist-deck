@@ -6,6 +6,9 @@ namespace pld::mediapath {
 
 std::string extensionLower(const std::string& path);
 bool isMediaFile(const std::string& path);
+// Comparison only: ordinary Windows absolute paths, ASCII case and separators.
+// Other path forms and stored paths remain untouched.
+std::string duplicatePathKey(const std::string& path);
 std::string fileStem(const std::string& path);
 
 // File name with its extension ("C:/a/b/clip.mp4" -> "clip.mp4").

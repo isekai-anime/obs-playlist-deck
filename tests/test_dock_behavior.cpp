@@ -180,7 +180,7 @@ TEST_CASE("watch folder and scheduled start are per playlist, and announced") {
     CHECK(dock.find("QFileSystemWatcher") != std::string::npos);
     // Adding the same path twice is what a watched folder would otherwise do on
     // every change.
-    CHECK(bodyOf(dock, "void PlaylistDock::addPaths").find("known.count(p)") != std::string::npos);
+    CHECK(bodyOf(dock, "void PlaylistDock::addPaths").find("known.count(mediapath::duplicatePathKey(p))") != std::string::npos);
 
     // The schedule fires once, from the pure rule, and the card counts down to
     // it: the deck acting on its own must never be a surprise.

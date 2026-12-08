@@ -14,6 +14,22 @@ static size_t lastSep(const std::string& p) {
     return std::max(a, b);
 }
 
+std::string duplicatePathKey(const std::string& path) {
+    const auto sep = [](char ch) { return ch == '/' || ch == '\\'; };
+    const bool drive = path.size() >= 3 &&
+        ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+        path[1] == ':' && sep(path[2]);
+    const bool unc = path.size() >= 3 && sep(path[0]) && sep(path[1]) &&
+        !sep(path[2]) && path[2] != '?' && path[2] != '.';
+    if (!drive && !unc) return path;
+    std::string key = path;
+    for (char& ch : key) {
+        if (ch == '\\') ch = '/';
+        else if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+    }
+    return key;
+}
+
 std::string extensionLower(const std::string& path) {
     size_t sep = lastSep(path);
     std::string base = (sep == std::string::npos) ? path : path.substr(sep + 1);
