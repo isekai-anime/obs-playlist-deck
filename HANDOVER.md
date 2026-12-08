@@ -36,3 +36,6 @@ R62右クリックのDeck間コピー貼り付けはユーザー成功報告あ�
 
 ## 最新状態：R63 ビルド・別OBS間実機確認成功
 Windows Run 48079550399 成功、Artifact 16176218362、ZIP PlaylistDeck-R63-Windows.zip、外側SHA256 6A8394A3CC95FCC9AF2AE78C3A88AF5EB29CF39109E9CFA422D53F54B7BFBC72。既存回帰試験・Windowsビルド・パッケージ照合成功。MIX1と異世界ロングへR63適用。ユーザーがMIX1のCtrl+C→ロングのCtrl+Vの成功を報告。以前のMIX1→異世界新作での失敗は貼付先がR62だったことと整合し、R63同士では再現せず。今回の別OBS間操作は合格。その他の項目はユーザー『多分OK』との暫定報告（重複ON/OFF・検索欄などの個別確証なし）。R63を最新の動作確認済み候補として維持し、全条件の正式認定と本番配布は別途確認。R64不要。配信中環境は停止・変更しない。残りのR63適用対象は異世界新作、MIX2、コナン、OBS_UpdateBackup、OBS_PlaylistDeck、OBS_MainBackup。R62以前の正本・バックアップ維持。
+
+## R63本番配布進捗
+ユーザー実行結果: OBS_Isekai_New、OBS_MainBackup、OBS_PlaylistDeckのR63更新・SHA照合成功。MIX1・Longと合わせ5/8環境配置済み。Mix2・Conan・UpdateBackupは起動中でスキップ。異世界新作は予備→本番への切替前にServiceMatch/ServerMatch/TypeMatch/StreamKeyMatch全Trueを確認し、ユーザーがR63本番配信成功を報告。次は配信・録画していないことを確認後にUpdateBackupを終了し、既存R63一括更新コマンドを再利用。配信中の本番は維持。旧通常版の異世界新作キー修正は保留。MainBackup/PlaylistDeckの起動確認は未実施。
