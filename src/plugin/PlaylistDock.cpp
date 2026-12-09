@@ -156,6 +156,11 @@ QString floatingTitleSheet(const QPalette& pal) {
     const QColor bg = floatingTitleBackground(pal);
     const QString ink = bg.lightness() < 128 ? QStringLiteral("#eeeeee") : QStringLiteral("#414141");
     const QString track = bg.lightness() < 128 ? QStringLiteral("#777777") : QStringLiteral("#999999");
+    // Acri uses a very dark primary; retain its blue family but use a visible fill.
+    QColor fill = pal.color(QPalette::Highlight);
+    if (pal.color(QPalette::Window) == QColor("#101010") &&
+        pal.color(QPalette::Base) == QColor("#181819"))
+        fill = QColor("#569cff");
     return QStringLiteral(
         "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; }"
         "QLabel { color:%2; background:transparent; font-size:14px; font-weight:600; }"
@@ -165,7 +170,7 @@ QString floatingTitleSheet(const QPalette& pal) {
         "QSlider::handle:horizontal { background:%2; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
         "QPushButton { color:%2; background:transparent; border:0; padding:0; }"
         "QPushButton:hover { background:#b63d3d; }")
-        .arg(bg.name(), ink, track, pal.color(QPalette::Highlight).name());
+        .arg(bg.name(), ink, track, fill.name());
 }
 
 const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-deck/releases";
@@ -1542,8 +1547,9 @@ void PlaylistDock::buildUi() {
     sourceCombo_->setFixedHeight(kButtonPx);
     sourceCombo_->setAccessibleName(T("Section.MediaSource"));
     auto* refreshBtn = mk(":/icons/refresh.svg", T("Btn.Refresh"), T("Tip.Refresh"));
-    libRow->setStretchFactor(playlistCombo_, 1);
-    srcRow->addWidget(sourceCombo_, 1, Qt::AlignVCenter);
+    // R79: distribute only the flexible picker width, preserving R77 gaps.
+    libRow->setStretchFactor(playlistCombo_, 11);
+    srcRow->addWidget(sourceCombo_, 9, Qt::AlignVCenter);
     for (auto* combo : {playlistCombo_, sourceCombo_}) {
         combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         combo->setMinimumWidth(64);
