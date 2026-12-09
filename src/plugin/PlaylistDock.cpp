@@ -890,7 +890,7 @@ void PlaylistDock::setupFloatingAppearance() {
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(indicator, 0, Qt::AlignVCenter);
-        const int statusGap = QFontMetrics(streamLabel_->font()).horizontalAdvance(QStringLiteral("\u3000"));
+        const int statusGap = 8; // logical pixels; keep status next to the fixed slider
         row->addSpacing(qMax(0, statusGap - row->spacing()));
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
@@ -1004,9 +1004,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         streamDot_->setStyleSheet(style);
         streamLabel_->setText(text);
         const QFontMetrics metrics(streamLabel_->font());
-        streamLabel_->setFixedWidth(std::max({metrics.horizontalAdvance(T("Stream.Reconnecting")),
-            metrics.horizontalAdvance(T("Stream.Connecting")), metrics.horizontalAdvance(T("Stream.Live")),
-            metrics.horizontalAdvance(T("Stream.Offline"))}) + 2);
+        streamLabel_->setFixedWidth(metrics.horizontalAdvance(text) + 2);
     } else if (tick && state >= 2 && streamDot_->isVisible()) {
         streamDotLit_ = !streamDotLit_;
     } else {
