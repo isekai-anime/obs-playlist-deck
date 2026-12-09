@@ -152,3 +152,7 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3700X'){throw 'Wro
 
 ## メディアソースループ設定是正（2026/12/09）
 新作で同一動画が2回再生されたとユーザー報告。OBS標準メディアソースのloopingがONだったことを実機でユーザー確認、OFFへ変更。その後全配信枠のチェックを外したとの報告。R80実ソースではFFmpegのlooping強制OFF処理なし、media_endedでDeckが次動画へ進む構成。OBS側ループONの誤案内を撤回し、OBS側OFF、Deck側リストループON、1曲リピートOFFを運用仕様とする。設定是正はユーザー報告済み、次動画への自然切替は未確認。R80全8本体配布・ハッシュ照合100%維持。DLL変更・再ビルド・再起動不要。通常運用で確認。
+
+
+## メインPC R80配布（2026/12/09）
+ユーザー指定でRYZEN3900にも導入。D:\Downloads\PlaylistDeck-R80-Windows.zip 788948 bytes、正式外側SHA EA0395CFFA56041EADB823680FD5EDE0A9ECEB9939384B85B8FF5881761AE810。OBS 33.0.3の C:\OBS_SubBackup、OBS_Sub_Conan、OBS_Sub_Isekai_Long、OBS_Sub_Isekai_Mix1、OBS_Sub_Isekai_Mix2、OBS_Sub_Isekai_New の6本体で一括更新結果R80 PASSをユーザー提示。外側・内部ZIP、同梱DLL2箇所、配置DLL・locale照合付き更新コマンドによる成功報告。配置DLL SHA F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF。バックアップ D:\DevWork\Archive\BeforeR80_Main_<timestamp>、展開 D:\DevWork\Temp\PLD_R80_Main_<timestamp>（実timestamp未取得）。6本体の起動・個別動作は未確認。残り C:\OBS_vaughn（33.0.3、既存Deckなし、新作とGGテストの2配信プロセス共用）を後日導入するユーザー指示あり。メイン固定対象7本体、6/7=85.7%。サブ8/8維持。Vaughnの両プロセス停止後のみ新規導入、プロファイル・シーン・リスト構成を事前確認。通常版32.0.4、OBS_UpdateBackup（メインPC、Deckなし）、OBS_vaughn 2（32.0.4）は今回対象外。配信中プロセス・設定には触れない。
