@@ -1451,9 +1451,12 @@ void PlaylistDock::buildUi() {
     // stingers. The picker is one row; everything else about a playlist lives
     // behind its menu, so a narrow dock does not grow a panel for it.
     auto* libRow = new QHBoxLayout();
-    libRow->setContentsMargins(4, 4, 4, 0);
-    libRow->setSpacing(5);
+    // R77: optical gaps, measured from the R76 screenshot at 125% DPI.
+    // Label edges need more spacing than icon cells, whose artwork has padding.
+    libRow->setContentsMargins(6, 4, 0, 0);
+    libRow->setSpacing(0);
     libRow->addWidget(inlineLabel(T("Section.Playlists")), 0, Qt::AlignVCenter);
+    libRow->addSpacing(9);
     playlistCombo_ = new QComboBox();
     playlistCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     keepComboNarrow(playlistCombo_);
@@ -1462,12 +1465,15 @@ void PlaylistDock::buildUi() {
     playlistCombo_->setAccessibleName(T("Section.Playlists"));
     auto* libMenuBtn = mk(":/icons/library.svg", T("Btn.PlaylistMenu"), T("Tip.PlaylistMenu"));
     libRow->addWidget(playlistCombo_, 1, Qt::AlignVCenter);
+    libRow->addSpacing(5);
     libRow->addWidget(libMenuBtn, 0, Qt::AlignVCenter);
+    libRow->addSpacing(2);
 
 
     // ---- Media source (one row: inline label + picker + rescan) -----------
     auto* srcRow = libRow;
     srcRow->addWidget(inlineLabel(T("Section.MediaSource")), 0, Qt::AlignVCenter);
+    srcRow->addSpacing(9);
     sourceCombo_ = new QComboBox();
     sourceCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     keepComboNarrow(sourceCombo_);
@@ -1482,6 +1488,7 @@ void PlaylistDock::buildUi() {
         combo->setMinimumWidth(64);
         combo->view()->setTextElideMode(Qt::ElideNone);
     }
+    srcRow->addSpacing(5);
     srcRow->addWidget(refreshBtn, 0, Qt::AlignVCenter);
     col->addLayout(srcRow);
 
