@@ -28,6 +28,7 @@
 #include <QCryptographicHash>
 #include <QLockFile>
 #include <QMimeData>
+#include <QDropEvent>
 #include <QJsonArray>
 #include <QStorageInfo>
 #include <QGuiApplication>
@@ -1251,6 +1252,30 @@ void PlaylistDock::clearResizeHover() {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+    // Non-list controls accept external media as an append, never an internal move.
+    if (content_ && !obsShutdown_ &&
+        (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove ||
+         event->type() == QEvent::Drop)) {
+        auto* widget = qobject_cast<QWidget*>(watched);
+        if (widget && widget->property("pldAppendDrop").toBool() &&
+            (widget == content_ || content_->isAncestorOf(widget))) {
+            auto* drop = static_cast<QDropEvent*>(event);
+            QStringList paths;
+            if (drop->mimeData()->hasUrls() && (drop->possibleActions() & Qt::CopyAction)) {
+                for (const auto& url : drop->mimeData()->urls()) {
+                    if (url.isLocalFile() && mediapath::isMediaFile(url.toLocalFile().toStdString()))
+                        paths << url.toLocalFile();
+                }
+            }
+            if (!paths.isEmpty()) {
+                drop->setDropAction(Qt::CopyAction);
+                drop->accept();
+                if (event->type() == QEvent::Drop)
+                    onFilesDropped(paths, playlist_.size());
+                return true;
+            }
+        }
+    }
     // Only the focused playlist handles entry clipboard shortcuts. Text fields
     // (including search) keep their normal native copy and paste behavior.
     if (list_ && watched == list_ && list_->hasFocus() && !obsShutdown_ &&
@@ -1892,6 +1917,22 @@ void PlaylistDock::buildUi() {
     }
     outer->addWidget(root);
     content_ = root;
+    // Leave the list and its viewport on their existing position-aware path.
+    // Only the surrounding content accepts append drops; never the OBS host.
+    const auto enableAppendDrop = [this](QWidget* widget) {
+        widget->setProperty("pldAppendDrop", true);
+        widget->setAcceptDrops(true);
+        widget->installEventFilter(this);
+    };
+    enableAppendDrop(root);
+    enableAppendDrop(card_);
+    for (auto* child : root->findChildren<QWidget*>()) {
+        if (child == card_ || child == list_ || list_->isAncestorOf(child) ||
+            child->window() != root->window()) continue;
+        // Native drop targets (e.g. the search field) otherwise consume URLs.
+        // Non-media drops still use their original event handling.
+        if (child->acceptDrops()) enableAppendDrop(child);
+    }
     root->setStyleSheet(pld::style::sheet(palette()));
     applyPlaylistBackground();
 
