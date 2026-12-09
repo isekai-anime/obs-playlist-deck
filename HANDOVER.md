@@ -129,3 +129,7 @@ mainに手動workflowのみ登録したコミット 1e1dde185293abd5116a95eda1f4
 
 ## R80新作更新成功（2026/12/09）
 ユーザーが新作の本番更新手順後に成功を報告。R80配布7/8=87.5%（ユーザー報告ベース）、残りLongのみ。事前確認ではNew旧DLL E816706A81CBD9206AFDD9635585065E8546D9D1E551B8EA6450D00C98A8AC22、Long R79 DLL D6AD2ADFB1F3ECA8760B6DA7A7CBB4C537135195C8782E11ED0670CA3E7CD0E5。両方HWデコードTrue、Monitoring 0、LevelAnchorあり。Newループ未設定・EQ有効、LongループFalse。New初回更新はPID23640が起動中のため書込前中止（事前準備と本番更新の説明混同あり）。本番停止後、展開済みR80資産を使用する更新・ループON・EQ OFFのコマンド再掲後に成功報告。詳細ログ・更新後個別設定実測は未提示。次はLongのみ。事前照合済み資産 E:\Downloads\R80_Conan_Ready_20261209_164228321 を再利用し、ループON以外の設定を変更しない。予備Longを非配信の再生位置参照に使用。事前準備と本番更新を明確に区別し、本番停止前に実行コマンド全文を提示。NIMO再接続動作確認後に配信再開。R80全8本適用後は最終ハッシュ照合、通常運用へ移行。追加開発不要。
+
+
+## R81 Ctrl+F修正候補（2026/12/09）
+予備Longで虫眼鏡ボタンは正常、リスト内Ctrl+Fが開かないとユーザー報告。R80実ソースにrootのWidgetWithChildrenShortcutによるFind登録あり、既存リスト限定eventFilterはCopy/Pasteのみ。競合の実機確証は未取得。R81はR80正式正本から分岐、既存リスト限定ShortcutOverride/KeyPress経路にFindを追加し、既存検索ボタンclickを呼ぶ。自動反復除外、コピー/貼付・検索欄の通常入力・既存Find登録・検索UI・レイアウト維持。製品SHA 31ba3aa0515b2e8a57a55f775ec50237e25df989、branch r81-search-shortcut、main手動workflow登録SHA 2fc1b8e62269dc752a55e0e03742036f918d7ff6、.github/workflows/r81-windows.yml。逆差分完全一致、製品差分1ファイル9追加3削除、workflow再取得一致。未ビルド・未実機。次は手動ビルド、予備のみ更新、リストCtrl+F/虫眼鏡/検索文字入力・Escape・コピー貼付限定確認。Long本番R80更新保留、R80配布7/8ユーザー報告ベース。重要訂正：標準メディアソースのループはDeck連続再生に対してOFF、Deck側ループ使用。先の本番ループON指示は誤り、Mix1/Mix2/Conan/Newの保存値と連続再生要確認。実ソースMediaSourceController.cppはFFmpegのclear_on_media_end=false設定とmedia_ended通知接続を確認。配信停止・設定の無断修正なし。予備Longはメディアソース未設定だったためユーザーが設定中。今回の製品修正はCtrl+Fのみ。
