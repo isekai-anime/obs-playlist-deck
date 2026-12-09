@@ -451,7 +451,10 @@ protected:
         painter.setClipRegion(QRegion(rect()).subtracted(QRegion(listRect)), Qt::IntersectClip);
         painter.fillRect(rect(), surface);
         painter.restore();
-        QColor base(68, 70, 72); // PotPlayer reference playlist background
+        // Keep the approved PotPlayer grey on dark themes; light themes need
+        // a matching light base for their dark playlist text.
+        QColor base = pld::style::isDark(palette()) ? QColor(68, 70, 72)
+                                                   : palette().color(QPalette::Base);
         base.setAlpha(qRound(255.0 * opacity_ / 100.0));
         painter.fillRect(listRect, base);
     }
@@ -1164,7 +1167,20 @@ void PlaylistDock::retintIcons() {
 }
 
 void PlaylistDock::applyTheme() {
-    if (content_) content_->setStyleSheet(pld::style::sheet(palette()));
+    if (obsShutdown_ || !content_) return;
+    content_->setStyleSheet(pld::style::sheet(palette()));
+    // Explicit label palette roles do not follow inherited theme changes.
+    for (auto* label : content_->findChildren<QLabel*>()) {
+        if (!label->property("pldSecondaryThemeLabel").toBool()) continue;
+        QPalette pal = label->palette();
+        pal.setColor(QPalette::WindowText, pld::style::textSecondary(palette()));
+        label->setPalette(pal);
+    }
+    if (updateLink_) {
+        QPalette pal = updateLink_->palette();
+        pal.setColor(QPalette::WindowText, palette().color(QPalette::Link));
+        updateLink_->setPalette(pal);
+    }
     applyPlaylistBackground();
     retintIcons();
     rebuildList(); // missing/current colours are palette-derived too
@@ -1420,6 +1436,7 @@ void PlaylistDock::buildUi() {
 
     auto inlineLabel = [this](const QString& text) {
         auto* l = new QLabel(text);
+        l->setProperty("pldSecondaryThemeLabel", true);
         QPalette pal = l->palette();
         pal.setColor(QPalette::WindowText, pld::style::textSecondary(palette()));
         l->setPalette(pal);
