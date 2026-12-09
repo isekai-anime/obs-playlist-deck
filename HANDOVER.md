@@ -205,3 +205,7 @@ Run 48329088236、job 148392263883 success。既存テスト・再生回帰・�
 
 ## R84メニュー順序変更候補（2026/12/10）
 R83操作成功候補03b840df6dc0c3805d7106a4bb209869da653b57を基礎に③のみ修正。branch r84-edit-menu-order、product fa4a8eda620944fce9cd54308b2ff62e01b1a874、main workflow a60dbd7e98cd670c9380d4d113722f324aa9b30d、.github/workflows/r84-windows.yml。PlaylistDock.cppの追加＆編集メニュー内でResetName/OpenFileLocation/CopyFilePathをAddFolder直下に移動。既存コールバック、選択条件、その他順序を維持。逆差分一致・再取得一致・メニュー順序静的照合済み。ビルド・実機未確認。手動ビルド待ち。追加改善操作成功2/4。残り④ライトテーマ文字コントラスト。ユーザーは全対象への適用希望、4件完成後にまとめて配布する方針を案内。固定対象サブ8＋メイン7、OBS_Test別管理1、計16候補、配信中環境は停止可能時のみ更新。OBS_Main移行は未完了。
+
+
+## R84ビルド・メニュー表示確認成功（2026/12/10）
+Run 48332123334、job 148403184081 success、既存テスト・Windowsビルド・パッケージ検証成功。Artifact 16298317969、PlaylistDeck-R84-Windows.zip、800362 bytes、外側SHA256 78DFD9CD7ACCFF6E45FE5E0E2637BD043974313474818E4AB645754B32E22E93、期限2026-12-16T15:09:21Z。メインC:\OBS_SubBackup更新案内後、ユーザー提示画像で追加＆編集メニューの全9項目が指定順に表示されることを確認。③表示成功。個別コールバック動作、配置DLL固有SHA未取得。R84 product fa4a8eda620944fce9cd54308b2ff62e01b1a874を次候補基礎とする。追加改善操作・表示成功3/4。残り④ライトテーマ文字色。正式配布R80保護、全対象配布は4件完成後。画像のファイル欠落表示は予備環境の別件であり今回変更対象外。
