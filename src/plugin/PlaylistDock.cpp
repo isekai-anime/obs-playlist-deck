@@ -1251,18 +1251,23 @@ void PlaylistDock::clearResizeHover() {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
-    // Only the focused playlist handles entry clipboard shortcuts. Text fields
+    // Only the focused playlist handles entry clipboard and Find shortcuts. Text fields
     // (including search) keep their normal native copy and paste behavior.
     if (list_ && watched == list_ && list_->hasFocus() && !obsShutdown_ &&
         (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
         auto* key = static_cast<QKeyEvent*>(event);
         const bool copy = key->matches(QKeySequence::Copy);
         const bool paste = key->matches(QKeySequence::Paste);
-        if (copy || paste) {
+        const bool find = key->matches(QKeySequence::Find);
+        if (copy || paste || find) {
             event->accept();
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
                 if (copy) copyPlaylistItems(-1);
-                else pastePlaylistItems();
+                else if (paste) pastePlaylistItems();
+                else if (content_) {
+                    if (auto* search = content_->findChild<QPushButton*>(QStringLiteral("pldSearchToggle")))
+                        search->click();
+                }
             }
             return true;
         }
@@ -1849,6 +1854,7 @@ void PlaylistDock::buildUi() {
     versionLabel_->hide();
     opsRow->insertWidget(2, settingsBtn);
     auto* searchBtn = mk(":/icons/search.svg", T("Filter.Placeholder"), T("Filter.Placeholder"));
+    searchBtn->setObjectName(QStringLiteral("pldSearchToggle"));
     opsRow->insertWidget(3, searchBtn);
     opsRow->insertWidget(4, loopBtn);
     opsRow->insertWidget(5, shuffleBtn);
