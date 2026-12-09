@@ -664,9 +664,10 @@ public:
                             ? QColor(Qt::white) : pal.color(QPalette::Text);
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
-        // R85: fully opaque normal text on light surfaces only.
+        // Use the same live OBS palette as the floating title bar. The
+        // delegate option palette can differ from the host theme.
         const bool lightNormal = !selected && !current && !missing &&
-            !pld::style::isDark(pal) && pal.color(QPalette::Base).lightness() >= 128;
+            floatingTitleBackground(QApplication::palette()).lightness() >= 128;
 
         const QRect rowRect = opt.rect.adjusted(2, 0, -2, 0);
 
@@ -2151,7 +2152,7 @@ void PlaylistDock::updateTotals() {
     if (playlist_.unknownDurationCount() > 0) total = QStringLiteral("~") + total;
     totalsLabel_->setText(T("Totals").arg(playlist_.size()).arg(total));
     QPalette pal = totalsLabel_->palette();
-    const QColor secondary = pld::style::isDark(palette())
+    const QColor secondary = floatingTitleBackground(QApplication::palette()).lightness() < 128
         ? pld::style::textSecondary(palette()) : QColor("#444444");
     pal.setColor(QPalette::WindowText, secondary);
     totalsLabel_->setPalette(pal);
