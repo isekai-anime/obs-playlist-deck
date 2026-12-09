@@ -59,3 +59,6 @@ R78候補: ユーザーがOBSテーマ・スタイル追従改善を承認。R77
 
 ## R79候補（2026/12/09）
 R78を予備OBSへ適用、DLL SHA256 B625C733D942A4A3F9D41A08677D9C31E800B50706B328B52E7A8D02019866C9（配置先で取得）。CLaunch経由では本番Mix2が二重起動し古いUIを表示、予備OBSの直接起動でR78現行UIを確認。CLaunch参照先は未照合。Default/Light/Acri/Classic/Grey/Rachni全6スタイルの画像確認済み、タイトル配色追従は良好、Default/Light/Classicでプレイリスト名末尾見切れ、Acri透過スライダー低視認性。動作・透過操作は未確認。R79はユーザー承認の左55:右45（stretch 11:9）とAcriスライダー強調色#569CFFのみ修正。R77余白、上下左右マージン、各spacing、固定高さ、両BOX最小幅64は静的差分一致確認。総幅変更なしを意図するが実機未確認。製品SHA 428813ae44baae15c6d7cfa650654f7c0e3b1557、workflow SHA fd7d01b5dd46c7b2fa7e5e7bc84eeea830acf016、手動 .github/workflows/r79-windows.yml。未ビルド。R77正式版保持。次は手動ビルド→予備OBSのみ更新→直接起動・名前表示と余白・横幅・Acriスライダー確認。配信中OBSに触れない。
+
+## R79ビルド成功（2026/12/09）
+Run 48212361908、workflow SHA fd7d01b5dd46c7b2fa7e5e7bc84eeea830acf016、製品SHA 428813ae44baae15c6d7cfa650654f7c0e3b1557。全既存試験・再生回帰・編集ガード・Windowsビルド・パッケージ照合成功。Artifact 16240992931、PlaylistDeck-R79-Windows.zip、790941 bytes、外側SHA256 F04245484B81BC55E2D95C489E71FE3C78512F40370A4EED926FBADAA91569C4、取得期限2026-12-16 02:23:50 UTC。予備OBSのみ更新予定、DLLハッシュ・実機未確認。直接起動時は対象OBSの二重起動を防止する。Defaultで文字見切れ・7箇所の余白・総幅確認後、他スタイルおよびAcriスライダーを確認。R77正式版は維持。更新コマンド全文は開発チャットに提示、本ファイルへの転記未完了。
