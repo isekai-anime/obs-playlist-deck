@@ -25,6 +25,11 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QPaintEvent>
+#include <QSet>
+#include <QVector>
+#include <QAbstractItemDelegate>
+#include <QStyleOptionViewItem>
 #include <QPen>
 #include <QUrl>
 #include <memory>
@@ -339,14 +344,67 @@ void PlaylistView::keyPressEvent(QKeyEvent* e) {
 }
 
 void PlaylistView::paintEvent(QPaintEvent* e) {
-    QListView::paintEvent(e);
+    // Paint the prospective order only while our internal drag is active.
+    // Keep the real model, selection, playback and scroll geometry unchanged.
+    bool preview = ownDrag_ && internalDropActive_ && model();
+    if (preview) {
+        const int destination = internalDropRow(internalDropPos_);
+        const int count = model()->rowCount();
+        // Bound the extra preview work; very large lists keep the existing marker.
+        preview = destination >= 0 && count <= 20000;
+        if (preview) {
+            QVector<int> moved, rest, visibleRows;
+            QSet<int> selected;
+            for (const auto& idx : draggedIndexes_) {
+                if (!idx.isValid() || idx.model() != model()) { preview = false; break; }
+                selected.insert(idx.row());
+            }
+            if (preview) {
+                int insertAt = 0;
+                for (int i = 0; i < count; ++i) {
+                    if (isRowHidden(i)) continue;
+                    visibleRows.append(i);
+                    if (selected.contains(i)) moved.append(i);
+                    else {
+                        if (i < destination) ++insertAt;
+                        rest.append(i);
+                    }
+                }
+                preview = !moved.isEmpty() && visibleRows.size() == moved.size() + rest.size();
+                if (preview) {
+                    QVector<int> order;
+                    order.reserve(visibleRows.size());
+                    for (int i = 0; i < insertAt; ++i) order.append(rest[i]);
+                    for (int row : moved) order.append(row);
+                    for (int i = insertAt; i < rest.size(); ++i) order.append(rest[i]);
+                    QPainter painter(viewport());
+                    painter.setClipRegion(e->region());
+                    QStyleOptionViewItem opt;
+                    initViewItemOption(&opt);
+                    // The viewport's normal background is supplied by Qt or
+                    // PlaylistAlphaRoot, including the existing transparency.
+                    for (int i = 0; i < visibleRows.size(); ++i) {
+                        const QRect rect = visualRect(model()->index(visibleRows[i], 0));
+                        if (!rect.intersects(viewport()->rect()) || !e->region().intersects(rect)) continue;
+                        const QModelIndex idx = model()->index(order[i], 0);
+                        QStyleOptionViewItem item(opt);
+                        item.rect = rect;
+                        item.state.setFlag(QStyle::State_Selected, selected.contains(order[i]));
+                        item.state.setFlag(QStyle::State_HasFocus, false);
+                        itemDelegateForIndex(idx)->paint(&painter, item, idx);
+                    }
+                }
+            }
+        }
+    }
+    if (!preview) QListView::paintEvent(e);
     const bool empty = (model() == nullptr || model()->rowCount() == 0);
     if (!empty && !dropActive_ && !internalDropActive_ && toastMessage_.isEmpty()) return;
 
     QPainter p(viewport());
     const QRect r = viewport()->rect();
 
-    if (internalDropActive_ && r.width() >= 16 && r.height() >= 8) {
+    if (!preview && internalDropActive_ && r.width() >= 16 && r.height() >= 8) {
         int y = 0;
         if (internalDropRow(internalDropPos_, &y) >= 0) {
             y = qBound(3, y, r.height() - 4);
