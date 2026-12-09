@@ -3062,10 +3062,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     section = editMenu;
     add(":/icons/plus.svg", T("Menu.AddFiles"), &PlaylistDock::onAddFiles);
     add(":/icons/download.svg", T("Menu.AddFolder"), &PlaylistDock::onAddFolder);
-    add(QString(), T("Menu.ImportFromSource"), &PlaylistDock::onImportFromSource);
-    add(QString(), T("Menu.FindMoved"), &PlaylistDock::onFindMoved);
     if (idx >= 0) {
-        add(":/icons/pencil.svg", T("Menu.Rename"), &PlaylistDock::onRename);
         add(QString(), T("Menu.ResetName"), [this, idx]() {
             if (idx < 0 || idx >= playlist_.size()) return;
             recordUndo(T("Edit.Rename"));
@@ -3094,6 +3091,10 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
             if (!paths.isEmpty()) QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
         });
     }
+    add(QString(), T("Menu.ImportFromSource"), &PlaylistDock::onImportFromSource);
+    add(QString(), T("Menu.FindMoved"), &PlaylistDock::onFindMoved);
+    if (idx >= 0)
+        add(":/icons/pencil.svg", T("Menu.Rename"), &PlaylistDock::onRename);
     auto* removeMenu = menu.addMenu(T("Menu.RemoveItems"));
     section = removeMenu;
     if (idx >= 0)
