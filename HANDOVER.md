@@ -65,3 +65,19 @@ Run 48212361908、workflow SHA fd7d01b5dd46c7b2fa7e5e7bc84eeea830acf016、製品
 
 ## R79ユーザー承認（2026/12/09）
 予備OBS直接起動後、Default/Light/Classic/Acriの実機画像でプレイリスト名末尾表示、上段余白の見た目、総幅維持、Acri透過スライダー視認性改善を確認。Grey/Rachniと透過操作の確認依頼にユーザー『OKだな』と回答。今回指定修正の承認としてR79を最新承認版とするが、残りの個別詳細PASS・長時間安定性は断定しない。R79配布は予備OBSのみユーザー起動報告、DLL実測ハッシュ未取得。本番等への追加適用は未実施。R77復元資産保持。追加開発・再ビルド不要。次はユーザー指定に従い停止済み対象への配布。CLaunch参照先未照合。
+
+## 確定実機構成・CLaunch登録正本（2026/12/09）
+本節は過去の未照合記載を supersede する。ユーザー提示の実機CLaunch.ini抜粋、Launch-OBSBackup.ps1全文、OBSフォルダ存在・DLL存在結果に基づく。サブPC RYZEN3700X、E:\Downloads。CLaunch本体 C:\Program Files\CLaunch\CLaunch.exe、設定 C:\Program Files\CLaunch\Data\Ryzen 3700X2\CLaunch.ini。OBS本番5、予備5、メイン代替1の主要11ボタンについて登録照合済み。
+本番は Name / Position / File の順:
+異・新作 / 9 / C:\OBS_Isekai_New\bin\64bit\obs64.exe
+異・ロング / 10 / C:\OBS_Isekai_Long\bin\64bit\obs64.exe
+異・色々1 / 11 / C:\OBS_Isekai_Mix1\bin\64bit\obs64.exe
+異・色々2 / 12 / C:\OBS_Isekai_Mix2\bin\64bit\obs64.exe
+コナン / 13 / C:\OBS_Conan\bin\64bit\obs64.exe
+本番5およびメイン代替の引数は --portable --multi --disable-updater、Directory は各exe所在bin\64bit。
+予備は本番と同名。File=C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe、Directory=C:\OBS_UpdateBackup、Parameter=-NoProfile -ExecutionPolicy Bypass -File "C:\OBS_UpdateBackup\Launch-OBSBackup.ps1" -Slot <Slot>。Position / Slot: 27 New、28 Long、29 Mix1、30 Mix2、31 Conan。5ボタン共通本体 C:\OBS_UpdateBackup\bin\64bit\obs64.exe。
+メイン代替 Name=メイン代替、File=C:\OBS_MainBackup\bin\64bit\obs64.exe、Directory=C:\OBS_MainBackup\bin\64bit、引数は前述。Position未取得。
+予備スクリプト現物2957 bytes、Slot必須 ValidateSet Conan/New/Long/Mix1/Mix2。Local\OBS_UpdateBackup_Launch MutexのWaitOne(0)、ホスト名確認、exe存在確認、同一exeの既存プロセス拒否、profile/basic.ini・scene JSON存在確認、library.jsonの5プレイリスト数確認。Slot / Profile・ProfileDir / SceneCollection / active index / map第三値（現コード未使用）: Conan / コナン２ / コナン / 0 / 790; New / 異世界新作 / 異世界新作 / 1 / 31; Long / 異世界ロング / 異世界ロング / 2 / 381; Mix1 / 異世界色々１ / 異世界アニメ MIX1 / 3 / 353; Mix2 / 異世界色々２ / 異世界アニメ MIX2 / 4 / 330。config\obs-studio\user.ini の Profile,ProfileDir,SceneCollection,SceneCollectionFile を各1箇所置換し、plugin_config\obs-playlist-deck\library.json の先頭active値のみ置換・JSON照合。各.launch.bakを保存、UTF8 BOMなし書き込み、共通exeを --portable --multi --disable-updater で起動、書き込み/Start-Process例外時復元、finally Mutex解放。起動後の全機能・並行競合防止を保証するものではない。
+今後予備Mix2のプロファイル指定起動には、停止済み・対象確認後に & 'C:\OBS_UpdateBackup\Launch-OBSBackup.ps1' -Slot Mix2 を使用（CLaunchと同じ既存処理）。単純直接起動は現在保存済みprofileを使うためSlot指定と混同しない。起動前に対象exeの実行パス照合、起動後に実プロセスパスを確認。本番と予備で同名なので名称だけで案内しない。実機登録自体に本番/予備の取り違えは見つからず、先日の誤起動時に実際にどのボタンを押したかは未確認。
+その他の登録: Name=obs64(ポータブル)、File=C:\OBS_PlaylistDeck\bin\64bit\obs64.exe、Parameter=--portable --multi、Directory=C:\OBS_PlaylistDeck\bin\64bit。存在・登録確認済みだが日常用途未確定。通常インストールOBS、OBS_vaughn、Downloads内OBS31.0.4の登録も存在（配布対象外）。PotPlayerのコナンボタンはOBSではない。
+配布固定母数8: OBS_Isekai_New/Long/Mix1/Mix2、OBS_Conan、OBS_UpdateBackup、OBS_MainBackup、OBS_PlaylistDeck。全8のbin\64bit\obs64.exeとobs-plugins\64bit\obs-playlist-deck.dll存在確認済み。OBS_PlaylistDeck_PluginBackupは両方なし、OBS_vaughnはexeありDLLなし、対象外。確認時点の起動: New PID23640、Conan21772、Mix2 20804と16688（後者は誤起動の可能性、配信録画状態未確認）、UpdateBackup11976、通常版1668/9280。Long/Mix1/MainBackup/PlaylistDeckは当時停止。PID・稼働状態は変動情報、再利用せず更新直前再取得。二重起動解消は配信録画状態・対象ウィンドウを確実に識別してからユーザー操作で行う。調査では設定変更・終了・起動なし。R79配布の次は停止対象のハッシュ照合付き更新。前回提示の一括更新コマンドは実行報告未取得。CLaunch全設定・認証情報・非関連登録は転記しない。
