@@ -221,3 +221,7 @@ Run 48333842805、job 148409333053 success。既存テスト・再生回帰・�
 
 ## R85実機未達・R86再修正候補（2026/12/10）
 ユーザー提示PowerShell出力 R85 UPDATE SUCCESS、DLL SHA256 A6FBC85034D39A4C726EE661CAC328D675E34C505B8945330EEBCECFE2E31081、復元バックアップ D:\DevWork\Archive\BeforeR85_20261210_002403040。R84 DLL F209B5C7ED155FE2676041866C0DD1BFE5E5AD46849397156EA49917254BE5EA。R85のLight実機画像で通常文字濃色化の目標未達。描画オプションのパレットとホストパレットの違いを原因候補としたが実機パレット未取得で断定不可。R86 branch r86-host-light-contrast、product 7453df79d40a5051ab274672ae0ff6ce68ddc64e、main workflow 7fb1bfaa07bdbd57843bc3919ea11e04521c4103、.github/workflows/r86-windows.yml。PlaylistDock.cppの通常行および件数合計の明暗判定のみ、R79成功済みfloatingTitleBackground(QApplication::palette())を利用する方式に変更。色指定、選択・再生中・欠落色、背景透過、フォント、既存機能維持。逆差分・再取得一致。ビルド・実機未確認。手動ビルド待ち。操作成功3/4、R85正式昇格なし、R84成功候補とR80正式配布版を保護。本番・GG・OBS_Main変更なし。
+
+
+## R86 Windowsビルド成功（2026/12/10）
+Run 48340271162、job 148432485270 success。既存テスト・再生回帰・編集ガード・Windowsビルド・パッケージ検証成功。Artifact 16303771588、PlaylistDeck-R86-Windows.zip、800755 bytes、外側SHA256 490791B017F8770169AC92A9F3D9CDF8A13803277760532F86A46EB29CA5D4AE、期限2026-12-16T15:48:12Z。メインRYZEN3900停止済みC:\OBS_SubBackup限定更新案内。実機配色・配置DLL固有SHA未確認。通常権限ショートカット起動でLight通常文字確認。成功3/4、④ビルド済み。R84成功候補とR80正式配布版を保護。本番・GG・OBS_Main変更なし。
