@@ -132,6 +132,42 @@ BOOL CALLBACK collectDeckSnapWindows(HWND hwnd, LPARAM param) {
 }
 #endif
 
+// OBS 33.0.3 Yami variants: match the applied palette, not the saved
+// Appearance config (which does not reflect live previews).
+QColor floatingTitleBackground(const QPalette& pal) {
+    const QColor window = pal.color(QPalette::Window);
+    const QColor base = pal.color(QPalette::Base);
+    struct Variant { const char* window; const char* base; const char* title; };
+    static const Variant variants[] = {
+        {"#101010", "#181819", "#181819"}, // Acri
+        {"#3a393a", "#1f1e1f", "#464546"}, // Classic
+        {"#1d1f26", "#272a33", "#323540"}, // Default
+        {"#212121", "#2f2f2f", "#393939"}, // Grey
+        {"#d3d3d3", "#e5e5e5", "#ececec"}, // Light
+        {"#31363b", "#232629", "#232629"}, // Rachni
+    };
+    for (const auto& variant : variants)
+        if (window == QColor(variant.window) && base == QColor(variant.base))
+            return QColor(variant.title);
+    return base; // custom/system theme: use its own live surface
+}
+
+QString floatingTitleSheet(const QPalette& pal) {
+    const QColor bg = floatingTitleBackground(pal);
+    const QString ink = bg.lightness() < 128 ? QStringLiteral("#eeeeee") : QStringLiteral("#414141");
+    const QString track = bg.lightness() < 128 ? QStringLiteral("#777777") : QStringLiteral("#999999");
+    return QStringLiteral(
+        "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; }"
+        "QLabel { color:%2; background:transparent; font-size:14px; font-weight:600; }"
+        "QSlider::groove:horizontal { height:2px; background:%3; border:0; }"
+        "QSlider::sub-page:horizontal { background:%4; }"
+        "QSlider::add-page:horizontal { background:%3; }"
+        "QSlider::handle:horizontal { background:%2; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
+        "QPushButton { color:%2; background:transparent; border:0; padding:0; }"
+        "QPushButton:hover { background:#b63d3d; }")
+        .arg(bg.name(), ink, track, pal.color(QPalette::Highlight).name());
+}
+
 const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-deck/releases";
 
 // Localized string lookup (falls back to the key if a translation is missing).
@@ -815,15 +851,8 @@ void PlaylistDock::setupFloatingAppearance() {
         bar->setObjectName("pldFloatingTitle");
         bar->setFixedHeight(24);
         bar->setAttribute(Qt::WA_StyledBackground);
-        bar->setStyleSheet(QStringLiteral(
-            "QWidget#pldFloatingTitle { background:#111111; border:0; border-radius:0px; }"
-            "QLabel { color:#eeeeee; background:transparent; font-size:14px; font-weight:600; }"
-            "QSlider::groove:horizontal { height:2px; background:#51555d; border:0; }"
-            "QSlider::sub-page:horizontal { background:#4f8cff; }"
-            "QSlider::add-page:horizontal { background:#51555d; }"
-            "QSlider::handle:horizontal { background:#ffffff; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
-            "QPushButton { color:#eeeeee; background:transparent; border:0; padding:0; }"
-            "QPushButton:hover { background:#b63d3d; }"));
+        bar->setStyleSheet(floatingTitleSheet(QApplication::palette()));
+        floatingTitleBar_ = bar;
         auto* row = new QHBoxLayout(bar);
         row->setContentsMargins(9, 0, 2, 0);
         row->setSpacing(4);
@@ -837,7 +866,7 @@ void PlaylistDock::setupFloatingAppearance() {
         const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
         row->addSpacing(qMax(0, titleGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
-        streamProfile_->setStyleSheet(QStringLiteral("QLabel { color:#eeeeee; font-size:14px; font-weight:600; background:transparent; }"));
+        streamProfile_->setStyleSheet(QStringLiteral("QLabel { font-size:14px; font-weight:600; background:transparent; }"));
         row->addWidget(streamProfile_.data(), 1);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
@@ -893,7 +922,7 @@ void PlaylistDock::setupFloatingAppearance() {
             if (obsShutdown_) return;
             if (dock->isFloating() && dock->isWindow()) {
                 if (dock->titleBarWidget() != bar) dock->setTitleBarWidget(bar);
-                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; border-radius:0px; padding:0; background:transparent; } QDockWidget::title { border:0; border-radius:0px; padding:0; margin:0; background:#111111; }"));
+                dock->setStyleSheet(originalDockStyle + QStringLiteral("\nQDockWidget { border:0; border-radius:0px; padding:0; background:transparent; } QDockWidget::title { border:0; border-radius:0px; padding:0; margin:0; background:transparent; }"));
             } else {
                 if (dock->titleBarWidget() == bar) dock->setTitleBarWidget(original.data());
                 dock->setStyleSheet(originalDockStyle);
@@ -960,9 +989,11 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         const QString text = state == 3 ? T("Stream.Reconnecting") :
                              state == 2 ? T("Stream.Connecting") :
                              state == 1 ? T("Stream.Live") : T("Stream.Offline");
-        const QString color = state == 3 ? QStringLiteral("#ef4444") :
-                              state == 2 ? QStringLiteral("#eab308") :
-                              state == 1 ? QStringLiteral("#48d77b") : QStringLiteral("#999999");
+        const bool dark = floatingTitleBackground(QApplication::palette()).lightness() < 128;
+        const QString color = state == 3 ? (dark ? QStringLiteral("#ef4444") : QStringLiteral("#b42318")) :
+                              state == 2 ? (dark ? QStringLiteral("#eab308") : QStringLiteral("#805600")) :
+                              state == 1 ? (dark ? QStringLiteral("#48d77b") : QStringLiteral("#137333")) :
+                                           (dark ? QStringLiteral("#b0b0b0") : QStringLiteral("#555555"));
         const QString style = QStringLiteral("QLabel { color:%1; font-size:14px; font-weight:600; background:transparent; }").arg(color);
         streamLabel_->setStyleSheet(style);
         streamDot_->setStyleSheet(style);
@@ -1183,16 +1214,29 @@ void PlaylistDock::applyTheme() {
     }
     applyPlaylistBackground();
     retintIcons();
-    rebuildList(); // missing/current colours are palette-derived too
-    updateNowPlaying();
+    // Row colours are computed during painting; no model reset, library save,
+    // playback update or scan is needed just to change appearance.
+    if (list_) list_->viewport()->update();
+    updateTotals();
+    if (nowTitle_) nowTitle_->update();
+    if (nowState_) nowState_->update();
+}
+
+void PlaylistDock::themeChanged() {
+    if (obsShutdown_ || !content_) return;
+    applyTheme();
+    if (floatingTitleBar_) {
+        floatingTitleBar_->setStyleSheet(floatingTitleSheet(QApplication::palette()));
+        if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) dock->update();
+    }
+    streamStatus_ = -1; // refresh semantic status colours without touching playback
+    refreshStreamStatus();
 }
 
 void PlaylistDock::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange || event->type() == QEvent::StyleChange ||
-        event->type() == QEvent::ApplicationPaletteChange) {
-        applyTheme();
-    }
+    // OBS emits its frontend event after BOTH palette and QSS have settled.
+    // Avoid repeated intermediate rebuilds from Qt's palette/style events.
 }
 
 void PlaylistDock::clearResizeHover() {
@@ -1399,7 +1443,7 @@ bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
             QPainter painter(dock);
             painter.setCompositionMode(QPainter::CompositionMode_Source);
             painter.setClipRegion(uncovered.intersected(static_cast<QPaintEvent*>(event)->region()));
-            painter.fillRect(dock->rect(), QColor(17, 17, 17, 255));
+            painter.fillRect(dock->rect(), floatingTitleBackground(QApplication::palette()));
             return true;
         }
     }

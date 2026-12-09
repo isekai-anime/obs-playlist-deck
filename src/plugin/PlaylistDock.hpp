@@ -98,6 +98,7 @@ public:
     // have finished loading first.
     void frontendLoaded();
     void streamingEvent(bool starting, bool started);
+    void themeChanged();
     void refreshStreamProfile();
     void setupFloatingAppearance();
 
@@ -376,6 +377,7 @@ private:
     QPushButton* muteBtn_ = nullptr;
     int lastTransportState_ = -1; // 1 playing, 0 not, -1 unknown: skip identical repaints
     QPushButton* undoBtn_ = nullptr;
+    QPointer<QWidget> floatingTitleBar_;
     QPointer<QLabel> streamProfile_;
     QPointer<QLabel> streamDot_;
     QPointer<QLabel> streamLabel_;
