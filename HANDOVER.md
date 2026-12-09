@@ -53,3 +53,6 @@ R78候補: ユーザーがOBSテーマ・スタイル追従改善を承認。R77
 
 ## R78テーマ対応候補更新（2026/12/09）
 前記R78候補を更新。製品SHA d53fe7bd5dce05ab422b236d1201f92807e8381e、ビルドSHA 471e9afbd5a3f6bb800e722c3c693d3b2fbd404d。公式OBS 33.0.3のYami.obtと6種ovt、OBSApp_Themes.cpp、OBSBasic.cpp、Appearance設定、frontend APIを調査済み。適用済みQPalette Window/Baseの組合せで標準6スタイルの公式ドック背景色に対応し未知のテーマはBaseへフォールバック。OBS_FRONTEND_EVENT_THEME_CHANGEDで既存配色更新を実行、Qt中間イベントからの重複更新およびモデル再構築を除去。浮動タイトル、スライダー、配信状態の配色変更。R77寸法・透過・通知を維持する意図。テーマ切替、文字色、寸法、実行時挙動は未検証。ビルド手動のみ。R77正式配布は5/8のまま。次はR78最新ワークフローを手動実行し、予備OBSのみで検証。
+
+## R78再ビルド成功（2026/12/09）
+初回Run 48208008403は旧QEvent::PaletteChangeを要求する既存ソースガード1件で失敗（205/206）。製品実装を変更せずtests/test_dock_behavior.cppのテーマ検査を公式イベント経路・再配色・不要な再構築/スキャンなしの検査へ更新。候補SHA 13bca0eaa444abb6d9794ce07520de781f2cbb9a、workflow SHA 504408d149cc63dc21d002ee1c1e3e32f757346c、再Run 48208611161成功。全既存試験、再生回帰、編集ガード、Windowsビルド、パッケージ照合成功。Artifact 16240055200、PlaylistDeck-R78-Windows.zip、790852 bytes、外側SHA256 1819A5CA37E5235114D58965625E0AF88FCD823B94E6D5812BCDB3857F0029C1。取得期限2026-12-16 01:56:16 UTC。予備OBSのみ既存更新方式で適用予定、実機未確認。本番R77を維持。まずDefault/Lightの配色、余白、透過、切替を確認後に他4スタイルを確認。DLLハッシュ未取得。更新コマンドは開発チャットに提示済みだが本ファイルへの全文転記未完了。
