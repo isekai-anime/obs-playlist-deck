@@ -384,6 +384,7 @@ void PlaylistView::paintEvent(QPaintEvent* e) {
             toastFont.setPixelSize(qMax(1, qRound(toastFont.pixelSize() * 1.2)));
         else if (toastFont.pointSizeF() > 0)
             toastFont.setPointSizeF(toastFont.pointSizeF() * 1.2);
+        toastFont.setWeight(QFont::DemiBold);
         p.setFont(toastFont);
         const QFontMetrics fm(p.font());
         const int w = qMin(r.width() - 16, fm.horizontalAdvance(toastMessage_) + 24);

@@ -29,19 +29,19 @@ void ScanWorker::scan(const QStringList& paths, quint64 generation, bool probeDu
     for (const QString& path : paths) {
         // Checked per file, not per batch: abandoning a stale scan promptly is
         // the whole point of the generation counter.
-        if (stale(generation)) return;
+        if (stale(generation)) { emit finished(generation, false); return; }
         ScanResult r;
         r.path = path;
         r.exists = QFileInfo::exists(path);
         // Probing a file that is not there wakes FFmpeg up for nothing.
         if (probeDurations && r.exists)
             r.durationMs = pld::probeDurationMs(path.toStdString(), [this, generation]() { return stale(generation); });
-        if (stale(generation)) return;
+        if (stale(generation)) { emit finished(generation, false); return; }
         batch.append(r);
         if (batch.size() >= kBatchSize || since.elapsed() >= kBatchIntervalMs) flush();
     }
     flush();
-    if (!stale(generation)) emit finished(generation);
+    emit finished(generation, !stale(generation));
 }
 
 MediaScanner::MediaScanner(QObject* parent) : QObject(parent) {
@@ -58,9 +58,12 @@ MediaScanner::MediaScanner(QObject* parent) : QObject(parent) {
                 if (generation != generation_.load(std::memory_order_relaxed)) return;
                 emit resultsReady(results);
             });
-    connect(worker_, &ScanWorker::finished, this, [this](quint64 generation) {
-        if (generation != generation_.load(std::memory_order_relaxed)) return;
-        emit batchFinished();
+    connect(worker_, &ScanWorker::finished, this, [this](quint64 generation, bool completed) {
+        // A cancelled request also releases the single in-flight slot.
+        // Keep it occupied during callbacks, which may submit more work.
+        if (!stopped_ && completed && generation == currentGeneration()) emit batchFinished();
+        busy_ = false;
+        dispatchNext();
     });
     thread_->start();
 }
@@ -73,13 +76,24 @@ MediaScanner::~MediaScanner() {
 
 void MediaScanner::submit(const QStringList& paths, bool probeDurations, bool replacesPlaylist) {
     if (stopped_ || paths.isEmpty()) return;
-    if (replacesPlaylist) generation_.fetch_add(1, std::memory_order_relaxed);
-    // Batches queued under the current generation run one after another on the
-    // worker thread; only a replacement invalidates what is already in flight.
-    emit requestScan(paths, generation_.load(std::memory_order_relaxed), probeDurations);
+    if (replacesPlaylist) cancelPending();
+    // Pending requests stay on the owner thread, where invalidation can release
+    // their path lists immediately rather than waiting for queued worker events.
+    pending_.enqueue(PendingScan{paths, currentGeneration(), probeDurations});
+    dispatchNext();
 }
 
-void MediaScanner::cancelPending() { generation_.fetch_add(1, std::memory_order_relaxed); }
+void MediaScanner::dispatchNext() {
+    if (stopped_ || busy_ || pending_.isEmpty()) return;
+    const auto next = pending_.dequeue();
+    busy_ = true;
+    emit requestScan(next.paths, next.generation, next.probeDurations);
+}
+
+void MediaScanner::cancelPending() {
+    generation_.fetch_add(1, std::memory_order_relaxed);
+    pending_.clear();
+}
 
 void MediaScanner::shutdown() {
     if (stopped_) return;
