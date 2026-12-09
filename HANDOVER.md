@@ -101,3 +101,7 @@ E:\Downloads\R79_Final_Ready に既存R79 ZIPを外側/内側ハッシュ照合�
 
 ## R80配信状態表示の可変幅候補（2026/12/09）
 ユーザー承認によりR79製品SHA 428813ae44baae15c6d7cfa650654f7c0e3b1557から直接分岐。PlaylistDock.cpp の最大状態文字幅固定を現在文字幅+2へ変更、状態と透過スライダー間を8論理px固定。既存profile stretch、スライダー56×18、閉じる22×22、タイトル高さ24、その他全ソース維持。製品SHA 05184927bfb50742684fceb715b963603c7cc773、branch r80-stream-status-width、workflow SHA 603a5592780c569d26c9e6eaef4f1b21367eb8b2、.github/workflows/r80-windows.yml。逆差分完全一致、製品差分1ファイル2追加4削除、R79成功workflowの版名と固定SHA以外一致確認。未ビルド・未実機。手動ビルド後、停止済み予備OBSのみで状態表示幅、文字切れ、総幅、スライダーと閉じる位置、テーマ・既存余白を限定確認。最小幅付近の実挙動未確認。R79正本維持、配布5/8（最新DLL再照合なし）。ロング本番への移行成功をユーザー報告。Mix1停止状態でhw_decode=true、monitoring_type=0、looping=true保存確認、起動未確認。新作・ロングのループ設定漏れにより新作映像一時停止・視聴者減少のユーザー報告あり。今後移行前にメディア側・Deck側ループを区別して確認。稼働中の設定ファイル直接変更禁止。Mix2二重起動は未解消。R80を本番へ未適用。
+
+
+## R80ビルド成功（2026/12/09）
+mainに手動workflowのみ登録したコミット 1e1dde185293abd5116a95eda1f42df033f70d69、製品SHA 05184927bfb50742684fceb715b963603c7cc773。Run 48246312827、全既存試験・再生回帰・編集ガード・Windowsビルド・パッケージ照合成功。Artifact 16257435144、PlaylistDeck-R80-Windows.zip、788948 bytes、GitHub公開外側digest EA0395CFFA56041EADB823680FD5EDE0A9ECEB9939384B85B8FF5881761AE810、期限2026-12-16 06:48:28 UTC。予備OBS限定更新、起動中は保留。実機レイアウト・DLL配置未確認。R79正式正本維持。
