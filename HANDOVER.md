@@ -213,3 +213,7 @@ Run 48332123334、job 148403184081 success、既存テスト・Windowsビルド�
 
 ## R85ライト文字コントラスト候補（2026/12/10）
 R84成功候補fa4a8eda620944fce9cd54308b2ff62e01b1a874を基礎に④のみ修正。branch r85-light-text-contrast、product eb26092db1cc6cbc325cef325b71b7c68aa5ada3、main workflow b9f0fad43fa3979c031d104f73cf7741c73edbeb、.github/workflows/r85-windows.yml。実ソースDeckStyle.hppのtextSecondaryはWindowTextにalpha160を適用、ItemDelegate通常文字も利用していた。PlaylistDock.cppのみ変更。既存isDark判定とBase明度で明るい通常行に限定、ファイル名#202020、番号#4A4A4A、時間#3A3A3A、明るいテーマの件数合計#444444、いずれもalpha255。選択・再生中・欠落警告・ダーク系・背景・透過・フォント・配置・他のsecondary利用箇所を維持。テーマ名称ではなく既存明度判定を用いるため明るい他スタイルも対象となり得る。逆差分一致・再取得一致。Windowsビルド・実機色・6スタイル個別未確認。手動ビルド待ち。操作成功3/4、④静的修正完了。全対象配布は実機成功後。R80正式版およびR82～R84成功候補・本番環境保護。
+
+
+## R85 Windowsビルド成功（2026/12/10）
+Run 48333842805、job 148409333053 success。既存テスト・再生回帰・編集ガード・Windowsビルド・パッケージ検証成功。Artifact 16300083850、PlaylistDeck-R85-Windows.zip、800920 bytes、外側SHA256 1ED0FAF33171FF789DBB4742B5D869D2E5964FF67FD10B8C682B16785953C78E、期限2026-12-16T15:17:20Z。メインRYZEN3900の停止済みC:\OBS_SubBackup限定更新を案内。実機配色・配置DLL固有SHA未確認。通常権限ショートカットで起動しLightの通常文字を確認、Darkの変更なしも確認予定。操作成功3/4、R85実機成功後に正式版確定・全対象配布へ進む。本番・GG・OBS_Main変更なし。
