@@ -148,3 +148,7 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3700X'){throw 'Wro
 
 ## R80最終配布照合完了（2026/12/09）
 ユーザー実機PowerShell出力で OBS_Isekai_New、OBS_Isekai_Long、OBS_Isekai_Mix1、OBS_Isekai_Mix2、OBS_Conan、OBS_UpdateBackup、OBS_MainBackup、OBS_PlaylistDeck の8本体すべて R80 PASS。配置DLL SHA256 F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF に全件一致。配布率8/8=100%、最終配置照合率8/8=100%。正式R80正本維持、R81不適用。実機全機能・長時間安定性の一律PASSではない。以前のメディアソースlooping設定案内の誤りに関する実設定・連続再生確認は未完了、配信中の変更や停止を要求せず通常運用で確認。新規ビルド不要、追加開発終了、通常保守運用へ移行。
+
+
+## メディアソースループ設定是正（2026/12/09）
+新作で同一動画が2回再生されたとユーザー報告。OBS標準メディアソースのloopingがONだったことを実機でユーザー確認、OFFへ変更。その後全配信枠のチェックを外したとの報告。R80実ソースではFFmpegのlooping強制OFF処理なし、media_endedでDeckが次動画へ進む構成。OBS側ループONの誤案内を撤回し、OBS側OFF、Deck側リストループON、1曲リピートOFFを運用仕様とする。設定是正はユーザー報告済み、次動画への自然切替は未確認。R80全8本体配布・ハッシュ照合100%維持。DLL変更・再ビルド・再起動不要。通常運用で確認。
