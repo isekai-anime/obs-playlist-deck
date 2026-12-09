@@ -56,3 +56,6 @@ R78候補: ユーザーがOBSテーマ・スタイル追従改善を承認。R77
 
 ## R78再ビルド成功（2026/12/09）
 初回Run 48208008403は旧QEvent::PaletteChangeを要求する既存ソースガード1件で失敗（205/206）。製品実装を変更せずtests/test_dock_behavior.cppのテーマ検査を公式イベント経路・再配色・不要な再構築/スキャンなしの検査へ更新。候補SHA 13bca0eaa444abb6d9794ce07520de781f2cbb9a、workflow SHA 504408d149cc63dc21d002ee1c1e3e32f757346c、再Run 48208611161成功。全既存試験、再生回帰、編集ガード、Windowsビルド、パッケージ照合成功。Artifact 16240055200、PlaylistDeck-R78-Windows.zip、790852 bytes、外側SHA256 1819A5CA37E5235114D58965625E0AF88FCD823B94E6D5812BCDB3857F0029C1。取得期限2026-12-16 01:56:16 UTC。予備OBSのみ既存更新方式で適用予定、実機未確認。本番R77を維持。まずDefault/Lightの配色、余白、透過、切替を確認後に他4スタイルを確認。DLLハッシュ未取得。更新コマンドは開発チャットに提示済みだが本ファイルへの全文転記未完了。
+
+## R79候補（2026/12/09）
+R78を予備OBSへ適用、DLL SHA256 B625C733D942A4A3F9D41A08677D9C31E800B50706B328B52E7A8D02019866C9（配置先で取得）。CLaunch経由では本番Mix2が二重起動し古いUIを表示、予備OBSの直接起動でR78現行UIを確認。CLaunch参照先は未照合。Default/Light/Acri/Classic/Grey/Rachni全6スタイルの画像確認済み、タイトル配色追従は良好、Default/Light/Classicでプレイリスト名末尾見切れ、Acri透過スライダー低視認性。動作・透過操作は未確認。R79はユーザー承認の左55:右45（stretch 11:9）とAcriスライダー強調色#569CFFのみ修正。R77余白、上下左右マージン、各spacing、固定高さ、両BOX最小幅64は静的差分一致確認。総幅変更なしを意図するが実機未確認。製品SHA 428813ae44baae15c6d7cfa650654f7c0e3b1557、workflow SHA fd7d01b5dd46c7b2fa7e5e7bc84eeea830acf016、手動 .github/workflows/r79-windows.yml。未ビルド。R77正式版保持。次は手動ビルド→予備OBSのみ更新→直接起動・名前表示と余白・横幅・Acriスライダー確認。配信中OBSに触れない。
