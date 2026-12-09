@@ -164,3 +164,7 @@ RYZEN3900、ユーザー提示の実機PowerShell出力と画像に基づく。C
 
 ## メインPC独立配信テスト環境完成（2026/12/09）
 ユーザー承認でRYZEN3900に C:\OBS_Test を新設。GGは正式採用未定の候補であり、汎用配信テスト環境として使用。元のC:\OBS_vaughnと%APPDATA%\obs-studioは維持。本番新作を停止せずGGのみ終了。停止済みOBS_SubBackupからbin/data/obs-pluginsをコピーし、元APPDATAのGGプロファイルとアニメ配信.jsonを独立config\obs-studioへコピー、basic.ini/service.json/sceneのSHA一致およびR80 DLL SHA F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF確認成功。初回起動でobs-x264未ロード警告、原因はOBS33.0.3のcoreフォルダコピー漏れ。D:\Downloads\OBS-Studio-33.0.3-Windows-x64.zipからcore全体のみ限定展開（件数10000以下、1GB以下、パス検査、サイズ照合、停止確認）、OBS_TEST CORE RESTORE SUCCESS、R80ハッシュ再照合成功。再起動後ポータブルモード、GG、アニメ配信、映像と音声メーター、Playlist Deck表示確認。旧Media Playlist Sourceは赤文字・非表示、削除せず維持。標準メディアのloop OFF、hw decode ON、clear on end OFF確認。起動後service.jsonの移行元とのSHA一致 GG STREAM SETTINGS MATCH。CLaunch OBS予備タブに配信テスト登録、File=C:\OBS_Test\bin\64bit\obs64.exe、Directory=C:\OBS_Test\bin\64bit、Parameter=--portable --multi --disable-updater、既起動時アクティブ化を案内しユーザー実施報告。Position未取得。配信テスト開始案内後ユーザー『できた』報告、個別接続ログ・長時間安定性未取得。構築完了扱い。新規環境は既存固定配布母数（メイン7、サブ8）と別管理。既存対象は14/15、残りメインOBS_vaughn。OBS_UpdateBackup未導入は別途指示待ち。今後OBS33系の複製ではcoreを欠落させない。認証情報の外部登録なし。
+
+
+## 両PCの通常配信役割・名称訂正（2026/12/09）
+ユーザー明示：メインRYZEN3900の通常本番配信は「新作」のみ（C:\OBS_vaughn、R80未導入）。「新作」とサブの「異・新作（異世界新作）」は別枠。従前のメイン本番を異世界新作とした記載は誤りであり本節で訂正する。サブRYZEN3700Xが異・新作、異・ロング、異・色々1、異・色々2、コナンの通常本番5枠を担当。メインのOBS_Sub系はサブ代替用。OBS_TestはGG等の汎用試験配信用で通常本番枠に含めない。ユーザーはGGテスト配信中と明示。通常運用の担当構成はメイン1枠＋サブ5枠で、実際の同時稼働数はその時点で確認する。残るR80導入対象はメインの新作用OBS_vaughn、配信停止可能時に実施。既存設定変更なし。
