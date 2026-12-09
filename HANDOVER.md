@@ -209,3 +209,7 @@ R83操作成功候補03b840df6dc0c3805d7106a4bb209869da653b57を基礎に③の�
 
 ## R84ビルド・メニュー表示確認成功（2026/12/10）
 Run 48332123334、job 148403184081 success、既存テスト・Windowsビルド・パッケージ検証成功。Artifact 16298317969、PlaylistDeck-R84-Windows.zip、800362 bytes、外側SHA256 78DFD9CD7ACCFF6E45FE5E0E2637BD043974313474818E4AB645754B32E22E93、期限2026-12-16T15:09:21Z。メインC:\OBS_SubBackup更新案内後、ユーザー提示画像で追加＆編集メニューの全9項目が指定順に表示されることを確認。③表示成功。個別コールバック動作、配置DLL固有SHA未取得。R84 product fa4a8eda620944fce9cd54308b2ff62e01b1a874を次候補基礎とする。追加改善操作・表示成功3/4。残り④ライトテーマ文字色。正式配布R80保護、全対象配布は4件完成後。画像のファイル欠落表示は予備環境の別件であり今回変更対象外。
+
+
+## R85ライト文字コントラスト候補（2026/12/10）
+R84成功候補fa4a8eda620944fce9cd54308b2ff62e01b1a874を基礎に④のみ修正。branch r85-light-text-contrast、product eb26092db1cc6cbc325cef325b71b7c68aa5ada3、main workflow b9f0fad43fa3979c031d104f73cf7741c73edbeb、.github/workflows/r85-windows.yml。実ソースDeckStyle.hppのtextSecondaryはWindowTextにalpha160を適用、ItemDelegate通常文字も利用していた。PlaylistDock.cppのみ変更。既存isDark判定とBase明度で明るい通常行に限定、ファイル名#202020、番号#4A4A4A、時間#3A3A3A、明るいテーマの件数合計#444444、いずれもalpha255。選択・再生中・欠落警告・ダーク系・背景・透過・フォント・配置・他のsecondary利用箇所を維持。テーマ名称ではなく既存明度判定を用いるため明るい他スタイルも対象となり得る。逆差分一致・再取得一致。Windowsビルド・実機色・6スタイル個別未確認。手動ビルド待ち。操作成功3/4、④静的修正完了。全対象配布は実機成功後。R80正式版およびR82～R84成功候補・本番環境保護。
