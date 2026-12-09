@@ -475,9 +475,20 @@ TEST_CASE("the dock is reachable from the keyboard") {
 // built. OBS 31 switches theme while running, and the icons stayed dark on dark.
 TEST_CASE("icons follow a theme switch") {
     const std::string dock = readSource("src/plugin/PlaylistDock.cpp");
-    CHECK(dock.find("void PlaylistDock::changeEvent(QEvent* event)") != std::string::npos);
-    CHECK(dock.find("QEvent::PaletteChange") != std::string::npos);
-    CHECK(dock.find("retintIcons()") != std::string::npos);
+    const auto main = readSource("src/plugin/plugin-main.cpp");
+    const auto event = main.find("case OBS_FRONTEND_EVENT_THEME_CHANGED:");
+    REQUIRE(event != std::string::npos);
+    const auto end = main.find("break;", event);
+    REQUIRE(end != std::string::npos);
+    CHECK(main.substr(event, end - event).find("g_dock->themeChanged()") != std::string::npos);
+    const auto changed = bodyOf(dock, "void PlaylistDock::themeChanged");
+    const auto apply = bodyOf(dock, "void PlaylistDock::applyTheme");
+    CHECK(changed.find("applyTheme()") != std::string::npos);
+    CHECK(changed.find("floatingTitleSheet(QApplication::palette())") != std::string::npos);
+    CHECK(apply.find("retintIcons()") != std::string::npos);
+    CHECK(apply.find("applyPlaylistBackground()") != std::string::npos);
+    CHECK(apply.find("rebuildList()") == std::string::npos);
+    CHECK(apply.find("startScan(") == std::string::npos);
     // The colour tokens are derived from the palette rather than hardcoded.
     CHECK(dock.find("#e06c75") == std::string::npos);
     CHECK(readSource("src/plugin/DeckStyle.hpp").find("QPalette& pal") != std::string::npos);
