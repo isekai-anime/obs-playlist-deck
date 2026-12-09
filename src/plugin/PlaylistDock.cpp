@@ -664,6 +664,9 @@ public:
                             ? QColor(Qt::white) : pal.color(QPalette::Text);
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
+        // R85: fully opaque normal text on light surfaces only.
+        const bool lightNormal = !selected && !current && !missing &&
+            !pld::style::isDark(pal) && pal.color(QPalette::Base).lightness() >= 128;
 
         const QRect rowRect = opt.rect.adjusted(2, 0, -2, 0);
 
@@ -692,13 +695,15 @@ public:
         const QString num = QStringLiteral("%1.").arg(number, places, 10, QLatin1Char('0'));
         const int numW = places * digitWidth + fm.horizontalAdvance(QLatin1Char('.')) + 1;
         const QRectF numRect(r.left() + 1, r.top(), numW, r.height());
-        painter->setPen(ink);
+        painter->setPen(lightNormal ? QColor("#4a4a4a") : ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
         const int durW = std::max(6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')), fm.horizontalAdvance(duration)) + 3;
         const QRectF durRect(r.right() - durW, r.top(), durW, r.height());
+        painter->setPen(lightNormal ? QColor("#3a3a3a") : ink);
         painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
+        painter->setPen(lightNormal ? QColor("#202020") : ink);
 
         // Title: preserve the beginning, never hide the middle.
         const qreal titleLeft = numRect.right() + 4;
@@ -2146,9 +2151,10 @@ void PlaylistDock::updateTotals() {
     if (playlist_.unknownDurationCount() > 0) total = QStringLiteral("~") + total;
     totalsLabel_->setText(T("Totals").arg(playlist_.size()).arg(total));
     QPalette pal = totalsLabel_->palette();
-    pal.setColor(QPalette::WindowText, pld::style::textSecondary(palette()));
+    const QColor secondary = pld::style::isDark(palette())
+        ? pld::style::textSecondary(palette()) : QColor("#444444");
+    pal.setColor(QPalette::WindowText, secondary);
     totalsLabel_->setPalette(pal);
-    const QColor secondary = pld::style::textSecondary(palette());
     totalsLabel_->setStyleSheet(QStringLiteral("color: rgba(%1,%2,%3,%4);")
         .arg(secondary.red()).arg(secondary.green()).arg(secondary.blue()).arg(secondary.alpha()));
 }
