@@ -113,3 +113,7 @@ mainに手動workflowのみ登録したコミット 1e1dde185293abd5116a95eda1f4
 
 ## R80正式正本確定・色々1移行成功（2026/12/09）
 ユーザーが予備OBSの停止中表示画像、Mix1の配信中表示画像と成功報告を提示。配信状態右寄せ・可変幅の今回指定修正を承認済みとしR80製品SHA 05184927bfb50742684fceb715b963603c7cc773を正式正本とする。全幅・最小幅・全テーマの個別実測、長時間安定性は未確認。R80 DLL SHA256 F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF、Mix1とUpdateBackupで実機ハッシュ一致。R80配布2/8=25%。ロングはR79で移行成功、色々1はR80で移行成功。Mix1はループTrue、HWデコードTrue、音量1、Muted False、LevelAnchorありを保存値確認、Monitoring 2に戻っていたためUIで無効化後ユーザー再生問題なしと報告。旧OBS終了有無は未確認。残り6本へのR80配布は停止済みのみ、配信中の環境を中断しない。次は停止済みMainBackup/PlaylistDeck等の適用、残り本番はユーザー指定順に停止・更新・動画位置合わせ・配信再開。Mix2二重起動解消要。R79復元資産維持。
+
+
+## R80正式配布4/8（2026/12/09）
+ユーザーの一括更新実行結果：DLL SHA256 F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF。OBS_MainBackup、OBS_PlaylistDeck UPDATE SUCCESS、OBS_Isekai_Mix1、OBS_UpdateBackup ALREADY R80。OBS_Isekai_New、OBS_Isekai_Long、OBS_Isekai_Mix2、OBS_Conan SKIP RUNNING。配置・ハッシュ照合済み4/8=50%、前回比+25ポイント。今回更新2本は起動未確認。残り4本は配信録画終了・対象exe停止後に同じR80一括更新コマンドを再利用。配信中断は最小化し、Mix2の二重起動は実行パスと配信録画状態を識別してから解消。移行時は同一動画・再生位置・メディア側とDeck側のループ・音声を確認して配信切替。R79復元資産維持。追加開発なし。
