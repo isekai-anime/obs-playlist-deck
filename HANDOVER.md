@@ -133,3 +133,7 @@ mainに手動workflowのみ登録したコミット 1e1dde185293abd5116a95eda1f4
 
 ## R81 Ctrl+F修正候補（2026/12/09）
 予備Longで虫眼鏡ボタンは正常、リスト内Ctrl+Fが開かないとユーザー報告。R80実ソースにrootのWidgetWithChildrenShortcutによるFind登録あり、既存リスト限定eventFilterはCopy/Pasteのみ。競合の実機確証は未取得。R81はR80正式正本から分岐、既存リスト限定ShortcutOverride/KeyPress経路にFindを追加し、既存検索ボタンclickを呼ぶ。自動反復除外、コピー/貼付・検索欄の通常入力・既存Find登録・検索UI・レイアウト維持。製品SHA 31ba3aa0515b2e8a57a55f775ec50237e25df989、branch r81-search-shortcut、main手動workflow登録SHA 2fc1b8e62269dc752a55e0e03742036f918d7ff6、.github/workflows/r81-windows.yml。逆差分完全一致、製品差分1ファイル9追加3削除、workflow再取得一致。未ビルド・未実機。次は手動ビルド、予備のみ更新、リストCtrl+F/虫眼鏡/検索文字入力・Escape・コピー貼付限定確認。Long本番R80更新保留、R80配布7/8ユーザー報告ベース。重要訂正：標準メディアソースのループはDeck連続再生に対してOFF、Deck側ループ使用。先の本番ループON指示は誤り、Mix1/Mix2/Conan/Newの保存値と連続再生要確認。実ソースMediaSourceController.cppはFFmpegのclear_on_media_end=false設定とmedia_ended通知接続を確認。配信停止・設定の無断修正なし。予備Longはメディアソース未設定だったためユーザーが設定中。今回の製品修正はCtrl+Fのみ。
+
+
+## 予備Long Ctrl+F復旧確認（2026/12/09）
+R63/R79/R80のFind登録とリスト限定キー処理は一致。他のOBSではCtrl+F正常とのユーザー報告。予備とMix1の配置DLLはR80同一SHA F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF、HotkeyFocusType一致、調査対象INI内OBS_KEY_F検出なし。稼働時ロードDLL未確認。予備リスト内ファイル名クリック後Ctrl+Fで検索欄表示成功とのユーザー報告。フォーカス要因が有力だが根本原因確定ではない。R81は不要として適用保留・修正終了、手動ビルド実行報告あり結果未確認。R80正本維持。次は予備Longの再生準備、本番Long更新はユーザー指示に従う。
