@@ -181,3 +181,7 @@ OBS_Main移行状況の追記：ユーザー実機で本体構築・R80配置成
 
 ## R82 Windowsビルド成功（2026/12/09）
 Run 48321351509、job 148364434396 success、既存試験・再生回帰・編集ガード・Windowsビルド・パッケージ内部DLL一致・Artifact生成成功。Artifact 16293574247、PlaylistDeck-R82-Windows.zip、792292 bytes、外側SHA256 1B9E2225E5ABB3E11C0D0F2AAF5F511D0469410B3A8A49D6D15D5F2557A7F78E、期限2026-12-16T14:16:50Z。内側ZIPと同梱DLLの実測は更新時に実施。R80正式正本維持。メインRYZEN3900の停止済みC:\OBS_SubBackupのみ候補適用予定。実機未確認、配信中環境・OBS_Main変更なし。
+
+
+## R82限定実機確認（2026/12/09）
+メインRYZEN3900 C:\OBS_SubBackupへ候補更新をユーザー実施報告。更新出力・R82固有DLLハッシュ未取得。管理者PowerShellから起動時はリスト内外ともドラッグ禁止。対象予備を終了し通常権限ショートカット（リンク先 "C:\OBS_SubBackup\bin\64bit\obs64.exe" --portable --multi --disable-updater、作業フォルダー C:\OBS_SubBackup\bin\64bit）から起動後、ユーザー『リスト外ドロップ最下部に追加された』報告。外部ドロップ末尾追加の実機成功、権限差が原因の可能性高いが権限実測なし。複数追加・既存リスト内挿入・重複・再生位置維持とDLL固有ハッシュは未確認。PotPlayer風行移動表示は②として未実装。既存内部並び替え自体の可否は未確認。R80正式正本を維持し残り①の限定確認後にR82確定、②へ進む。本番・GG・OBS_Main変更なし。
