@@ -225,3 +225,7 @@ Run 48333842805、job 148409333053 success。既存テスト・再生回帰・�
 
 ## R86 Windowsビルド成功（2026/12/10）
 Run 48340271162、job 148432485270 success。既存テスト・再生回帰・編集ガード・Windowsビルド・パッケージ検証成功。Artifact 16303771588、PlaylistDeck-R86-Windows.zip、800755 bytes、外側SHA256 490791B017F8770169AC92A9F3D9CDF8A13803277760532F86A46EB29CA5D4AE、期限2026-12-16T15:48:12Z。メインRYZEN3900停止済みC:\OBS_SubBackup限定更新案内。実機配色・配置DLL固有SHA未確認。通常権限ショートカット起動でLight通常文字確認。成功3/4、④ビルド済み。R84成功候補とR80正式配布版を保護。本番・GG・OBS_Main変更なし。
+
+
+## OBS_Main本番移行・R84配置成功（2026/12/10）
+ユーザー承認により旧新作本番OBS_vaughnを通常終了し、停止確認付きコマンドでAPPDATAからNIMO basic.ini/service.json/obs-multi-rtmp.json/リアタイ.jsonをOBS_Main独立configへ同期、R84 DLL・locale配置と全対象ファイルハッシュ照合を実施。ユーザー出力 OBS_MAIN R84 PREPARATION SUCCESS 2回、DLL F209B5C7ED155FE2676041866C0DD1BFE5E5AD46849397156EA49917254BE5EA。バックアップ D:\DevWork\Archive\BeforeMainMigration_20261210_094247084（初回、復元優先）、同BeforeMainMigration_20261210_094248007（2回目）。旧環境・GG維持。OBS_Main未起動、標準メディア追加・リスト移行・プロファイル名変更・ランチャー引数変更未実施。旧配信アカウント規制・新アカウント未設定とのユーザー報告あり。配信設定の変更や規制回避は作業対象外とし、配信を開始しない状態でローカル再生移行のみ行う。次は自動配信開始マクロの安全確認、通常シーンのみ標準メディア追加、M3U8取り込み。本番開始は別判断。R86は予備実機未確認。
