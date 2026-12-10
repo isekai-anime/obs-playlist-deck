@@ -874,7 +874,7 @@ void PlaylistDock::setupFloatingAppearance() {
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
         bar->setObjectName("pldFloatingTitle");
-        bar->setFixedHeight(26); // small optical adjustment, not the earlier +6 proposal
+        bar->setFixedHeight(32); // measured R87 33 device px; +8 logical px at 125% targets 43
         bar->setAttribute(Qt::WA_StyledBackground);
         bar->setStyleSheet(floatingTitleSheet(QApplication::palette()));
         floatingTitleBar_ = bar;
@@ -1607,8 +1607,8 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(4, 2, 4, 2);
-    cardCol->setSpacing(1);
+    cardCol->setContentsMargins(4, 2, 4, 1);
+    cardCol->setSpacing(0); // measured optical gaps; preserve all control hit areas
 
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(0, 0, 0, 0);
@@ -1617,7 +1617,10 @@ void PlaylistDock::buildUi() {
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
     titleFont.setBold(true);
-    titleFont.setPointSizeF(settings_.playlistFontSize * 1.10);
+    if (titleFont.pointSizeF() > 0.0)
+        titleFont.setPointSizeF(titleFont.pointSizeF() * 1.10);
+    else if (titleFont.pixelSize() > 0)
+        titleFont.setPixelSize(qMax(1, qRound(titleFont.pixelSize() * 1.10)));
     nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new NowPlayingStateLabel();
@@ -4410,14 +4413,6 @@ void PlaylistDock::onOpenSettings() {
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
         static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
         list_->setFont(f);
-        if (nowTitle_ && nowState_) {
-            QFont titleFont = nowTitle_->font();
-            titleFont.setPointSizeF(size * 1.10);
-            nowTitle_->setFont(titleFont);
-            nowState_->setFont(titleFont);
-            nowState_->setFixedHeight(nowTitle_->sizeHint().height());
-            nowTitle_->updateGeometry();
-        }
         if (filterEdit_) {
             filterEdit_->setFont(f);
             filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
