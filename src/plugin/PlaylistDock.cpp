@@ -154,6 +154,11 @@ QColor floatingTitleBackground(const QPalette& pal) {
     return base; // custom/system theme: use its own live surface
 }
 
+// A one-pixel inner edge: preserve the rectangular snap geometry and hit area.
+QColor floatingFrameInk(const QPalette& pal) {
+    return floatingTitleBackground(pal).lightness() < 128 ? QColor("#55585c") : QColor("#b8b8b8");
+}
+
 QString floatingTitleSheet(const QPalette& pal) {
     const QColor bg = floatingTitleBackground(pal);
     const QString ink = bg.lightness() < 128 ? QStringLiteral("#eeeeee") : QStringLiteral("#414141");
@@ -164,7 +169,7 @@ QString floatingTitleSheet(const QPalette& pal) {
         pal.color(QPalette::Base) == QColor("#181819"))
         fill = QColor("#569cff");
     return QStringLiteral(
-        "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; }"
+        "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; border-top:1px solid %5; border-left:1px solid %5; border-right:1px solid %5; }"
         "QLabel { color:%2; background:transparent; font-size:14px; font-weight:600; }"
         "QSlider::groove:horizontal { height:2px; background:%3; border:0; }"
         "QSlider::sub-page:horizontal { background:%4; }"
@@ -172,7 +177,7 @@ QString floatingTitleSheet(const QPalette& pal) {
         "QSlider::handle:horizontal { background:%2; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
         "QPushButton { color:%2; background:transparent; border:0; padding:0; }"
         "QPushButton:hover { background:#b63d3d; }")
-        .arg(bg.name(), ink, track, fill.name());
+        .arg(bg.name(), ink, track, fill.name(), floatingFrameInk(pal).name());
 }
 
 const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-deck/releases";
@@ -500,6 +505,11 @@ protected:
                                                    : palette().color(QPalette::Base);
         base.setAlpha(qRound(255.0 * opacity_ / 100.0));
         painter.fillRect(listRect, base);
+        // Draw inside the existing opaque outer margins, never over the list.
+        const QColor edge = floatingFrameInk(QApplication::palette());
+        painter.fillRect(QRect(0, 0, 1, height()), edge);
+        painter.fillRect(QRect(width() - 1, 0, 1, height()), edge);
+        painter.fillRect(QRect(0, height() - 1, width(), 1), edge);
     }
 private:
     QPointer<QWidget> viewport_;
@@ -677,7 +687,7 @@ public:
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
         QFont digits = font_;
-        digits.setWeight(QFont::Normal);
+        digits.setWeight(current ? QFont::Medium : QFont::Normal);
         digits.setLetterSpacing(QFont::PercentageSpacing, 100);
         painter->setFont(digits);
         // QFont resolves fractional logical pixel sizes to integer pixels.
@@ -864,7 +874,7 @@ void PlaylistDock::setupFloatingAppearance() {
         const QString originalDockStyle = dock->styleSheet();
         auto* bar = new QWidget(dock);
         bar->setObjectName("pldFloatingTitle");
-        bar->setFixedHeight(24);
+        bar->setFixedHeight(26); // small optical adjustment, not the earlier +6 proposal
         bar->setAttribute(Qt::WA_StyledBackground);
         bar->setStyleSheet(floatingTitleSheet(QApplication::palette()));
         floatingTitleBar_ = bar;
@@ -1597,8 +1607,8 @@ void PlaylistDock::buildUi() {
     card_ = new QFrame();
     card_->setObjectName("pldCard");
     auto* cardCol = new QVBoxLayout(card_);
-    cardCol->setContentsMargins(4, 4, 4, 4);
-    cardCol->setSpacing(2);
+    cardCol->setContentsMargins(4, 2, 4, 2);
+    cardCol->setSpacing(1);
 
     auto* titleRow = new QHBoxLayout();
     titleRow->setContentsMargins(0, 0, 0, 0);
@@ -1607,6 +1617,7 @@ void PlaylistDock::buildUi() {
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
     titleFont.setBold(true);
+    titleFont.setPointSizeF(settings_.playlistFontSize * 1.10);
     nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new NowPlayingStateLabel();
@@ -4399,6 +4410,14 @@ void PlaylistDock::onOpenSettings() {
         f.setLetterSpacing(QFont::PercentageSpacing, 100);
         static_cast<ItemDelegate*>(list_->itemDelegate())->setPlaylistFont(f);
         list_->setFont(f);
+        if (nowTitle_ && nowState_) {
+            QFont titleFont = nowTitle_->font();
+            titleFont.setPointSizeF(size * 1.10);
+            nowTitle_->setFont(titleFont);
+            nowState_->setFont(titleFont);
+            nowState_->setFixedHeight(nowTitle_->sizeHint().height());
+            nowTitle_->updateGeometry();
+        }
         if (filterEdit_) {
             filterEdit_->setFont(f);
             filterEdit_->setFixedHeight(qMax(kButtonPx, filterEdit_->fontMetrics().height() + 8));
