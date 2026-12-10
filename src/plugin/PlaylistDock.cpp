@@ -985,7 +985,7 @@ void PlaylistDock::applyPlaylistBackground() {
         viewport->setAutoFillBackground(true);
     }
     if (auto* col = qobject_cast<QVBoxLayout*>(root->layout()))
-        col->setContentsMargins(4, floating ? 5 : 4, 4, 4);
+        col->setContentsMargins(4, floating ? 8 : 4, 4, 4);
     root->setListBackground(viewport, settings_.floatingOpacity, floating);
     viewport->update();
 }
