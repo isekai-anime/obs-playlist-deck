@@ -985,7 +985,9 @@ void PlaylistDock::applyPlaylistBackground() {
         viewport->setAutoFillBackground(true);
     }
     if (auto* col = qobject_cast<QVBoxLayout*>(root->layout()))
-        col->setContentsMargins(4, floating ? 8 : 4, 4, 4);
+        col->setContentsMargins(4, floating ? 6 : 4, 4, 4);
+    if (auto* upper = root->findChild<QVBoxLayout*>(QStringLiteral("pldUpperStack")))
+        upper->setSpacing(floating ? 1 : 3);
     root->setListBackground(viewport, settings_.floatingOpacity, floating);
     viewport->update();
 }
@@ -1599,7 +1601,13 @@ void PlaylistDock::buildUi() {
     }
     srcRow->addSpacing(5);
     srcRow->addWidget(refreshBtn, 0, Qt::AlignVCenter);
-    col->addLayout(srcRow);
+    // Isolate the upper row/list gap from the other vertical gaps.
+    auto* upperStack = new QVBoxLayout();
+    upperStack->setObjectName(QStringLiteral("pldUpperStack"));
+    upperStack->setContentsMargins(0, 0, 0, 0);
+    upperStack->setSpacing(3);
+    upperStack->addLayout(srcRow);
+    col->addLayout(upperStack, 1);
 
     // ---- Now playing card -------------------------------------------------
     // Everything about the clip on air in one block: title, position, transport.
@@ -1791,7 +1799,7 @@ void PlaylistDock::buildUi() {
     list_->setPlaceholder(T("Empty.Title"), T("Empty.Hint"));
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setTextElideMode(Qt::ElideRight);
-    col->addWidget(list_, 1);
+    upperStack->addWidget(list_, 1);
     col->addWidget(filterPanel);
     col->addWidget(card_);
 
