@@ -660,14 +660,16 @@ public:
         if (selected)
             painter->fillRect(opt.rect, QColor(0, 0, 0, 45));
         QColor ink = pld::style::textSecondary(pal);
-        if (selected) ink = pal.color(QPalette::Base).lightness() < 128
-                            ? QColor(Qt::white) : pal.color(QPalette::Text);
+        const bool hostLight = floatingTitleBackground(QApplication::palette()).lightness() >= 128;
+        if (selected) ink = hostLight ? QColor("#202020")
+                            : (pal.color(QPalette::Base).lightness() < 128
+                                ? QColor(Qt::white) : pal.color(QPalette::Text));
         if (current) ink = pld::style::accent(pal);
         if (missing) ink = pld::style::warning(pal);
         // Use the same live OBS palette as the floating title bar. The
         // delegate option palette can differ from the host theme.
         const bool lightNormal = !selected && !current && !missing &&
-            floatingTitleBackground(QApplication::palette()).lightness() >= 128;
+            hostLight;
 
         const QRect rowRect = opt.rect.adjusted(2, 0, -2, 0);
 
