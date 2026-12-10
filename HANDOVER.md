@@ -306,3 +306,7 @@ Run 48522465697、job 149068493275、product d63d84b905a872cb48112fe81e6bba86606
 
 ## R93ビルド成功（2026/12/10）
 Run 48529003367、job 149091207786、product cdfd8a2a8bfa88b84a3d78aa312b2ef4919e0df4、workflow main 53815736159c2fe6766127bfedf84fb56a714f16。既存全試験・再生回帰・編集ガード・Windowsビルド・パッケージハッシュ検証成功。Artifact 16397379095、PlaylistDeck-R93-Windows.zip、802898 bytes、外側SHA256 EF7D91E03B8E61C3486F411F5831928F6ABFB347B9C5FA631732396648220EE0、期限2026-12-17T10:52:02Z。メインRYZEN3900 D:\Downloadsから停止済みC:\OBS_SubBackupのみ更新予定。実機描画・配置DLLハッシュ未確認。上段のコンパクト化と視覚的余白の均衡を確認し承認後に次対象へ進む。R80正式版・既存成功候補保持。
+
+
+## R93上段承認・R94下部再生中表示候補（2026/12/10）
+ユーザーはR93上段画像確認後「じゃあつぎ」と指示し、上段のコンパクト化を承認。R93上段寸法を維持。追加改善の従来4件中3件成功、新規6件中上段1件成功として合計4/10（配色・中央フォーカス・外枠等の未確認事項は完了扱いしない）。R93配置DLL SHA未取得。R94はR93 product cdfd8a2a8bfa88b84a3d78aa312b2ef4919e0df4を基礎に下部再生中表示のみ変更。元画像 image(20261210-091421).webp を実際にPIL/NumPyで読み込み611×46、Y0..35、B-R>35かつB-G>12、X19..33でY15..28（14px）、X39..94でY15..30（16px）、X100..334および370..594でY16..33（18px）。JPEG等の圧縮・色抽出閾値に依存する描画範囲。OBSのQSS上書きと早期固定高さが拡大不明瞭の候補原因であり未確定。R94はNowPlayingLabelとNowPlayingStateLabelにローカルQSS font-size:16px; font-weight:700; を指定し、状態更新でQSSを色指定に上書きする処理を除去（両paintEventで既存accentを使用）、state固定高さを除去し両sizeHintをfontMetrics().lineSpacing()に揃える。既存青色・再生マーク・スクロール処理・通常文字・リスト行の描画・上段寸法は変更なし。目標約10%強調に対する実際の変化は未確認。product 4d6e38480213b5c9be9b58ebd58136018be2420c、branch r94-now-playing-emphasis、workflow main e71b06109fce914491283a22f2e22d9cb26c2c37、.github/workflows/r94-windows.yml。逆差分・再取得一致、手動ビルド待ち。次は予備OBSのみで下部再生中文字の実描画・見切れ・上下余白を確認。R93上段承認、R80正式版保持。
