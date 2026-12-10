@@ -261,3 +261,7 @@ OBS_Main準備後、シーンスイッチャーactive=True、日曜ニチアサ�
 
 ## R87 Windowsビルド成功（2026/12/10）
 Run 48480334767、job 148926068391 success。既存テスト・再生回帰・編集ガード・Windowsビルド・パッケージ検証成功。Artifact 16370507478、PlaylistDeck-R87-Windows.zip、800875 bytes、外側SHA256 7EDCAFD6BBE04B5B00DBD4735BFE2145E3D58BB80155F2A53F92060D01032FD7、期限2026-12-17T05:35:42Z。メインRYZEN3900停止済みC:\OBS_SubBackup限定更新案内。通常権限ショートカット起動後、Light通常文字・選択文字の濃色化、既存青文字およびダーク系配色の維持を確認する。実機配色・配置DLL固有SHA未確認。従来4件成功3/4、新規6件0/6。R84成功候補およびR80正式配布版保護。本番変更なし。
+
+
+## R87実機配色比較・R88中央フォーカス候補（2026/12/10）
+ユーザー提示の左R87予備（コナン、停止）・右R84本番（新作、再生表示）の比較画像で通常ファイル名、行番号、再生時間、選択行黒文字改善を確認。compare_lower.pngの件数合計表示領域の画像輝度も左の方が低く濃色化を確認（平均RGB輝度80未満の画素左115・右5、画像内実測であり実際の指定色の測定ではない）。④通常・選択文字の表示成功、再生中青・ダークテーマ個別確認と配置DLL SHA未取得のため正式確定は保留。R87候補を次の基礎として使用。CLaunch OBS予備タブ左下の登録は実機画像でC:\OBS_SubBackup\bin\64bit\obs64.exe、--portable --multi --disable-updater、作業フォルダー同bin\64bit、標準ユーザーを確認。名前Deck検証・既起動時アクティブ化を案内したが変更後画像未取得。R88 branch r88-centered-playback-focus、product cec6d65fe622c86031d8e5a39dedf3038759a53c、main workflow c3ffc488a7ac1af78a34a6fa09bd748e4a36f914、.github/workflows/r88-windows.yml。PlaylistDock.cppのみ、既存applyPlaybackのStarted/Staged時のEnsureVisibleをPositionAtCenterへ変更、先頭末尾はQtスクロール範囲で制限。マウス押下中のリスト操作・スクロールバー操作・ポップアップ・検索欄フォーカス時は旧スクロール位置を復元、既存選択・再生処理・明示的な再生中項目選択の既存PositionAtCenterを維持。タイマー追加なし。逆差分・再取得一致。ビルド・実機未確認、手動ビルド待ち。既存4件正式確認3/4、⑤～⑩成功0/6。R88実機で④の残りと⑤を確認し、次⑥へ。R84成功候補・R80正式版・本番環境保護。
