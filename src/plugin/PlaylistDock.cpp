@@ -530,7 +530,7 @@ public:
     }
     QSize sizeHint() const override {
         const QSize hint = QLabel::sizeHint();
-        return QSize(hint.width() + (text().isEmpty() ? 0 : 16), hint.height());
+        return QSize(hint.width() + (text().isEmpty() ? 0 : 16), fontMetrics().lineSpacing());
     }
     QSize minimumSizeHint() const override { return sizeHint(); }
 protected:
@@ -1623,19 +1623,15 @@ void PlaylistDock::buildUi() {
     titleRow->setSpacing(0);
     auto* nowTitle = new NowPlayingLabel();
     nowTitle_ = nowTitle;
-    QFont titleFont = nowTitle_->font();
-    titleFont.setBold(true);
-    if (titleFont.pointSizeF() > 0.0)
-        titleFont.setPointSizeF(titleFont.pointSizeF() * 1.10);
-    else if (titleFont.pixelSize() > 0)
-        titleFont.setPixelSize(qMax(1, qRound(titleFont.pixelSize() * 1.10)));
-    nowTitle_->setFont(titleFont);
+    // Explicit local font size survives OBS's inherited label stylesheet.
+    // Both custom painters and their size hints use the same resolved font.
+    const QString nowPlayingFontStyle = QStringLiteral("font-size:16px; font-weight:700;");
+    nowTitle_->setStyleSheet(nowPlayingFontStyle);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new NowPlayingStateLabel();
-    nowState_->setFont(titleFont);
+    nowState_->setStyleSheet(nowPlayingFontStyle);
     nowState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     nowState_->setTextFormat(Qt::PlainText);
-    nowState_->setFixedHeight(nowTitle->sizeHint().height());
     nowState_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     titleRow->addWidget(nowState_);
     nowMeta_ = new QLabel();
@@ -2278,8 +2274,8 @@ void PlaylistDock::updateNowPlayingTitle() {
     const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
     if (nowState_->text() != prefix) nowState_->setText(prefix);
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
-    const QString color = QStringLiteral("color: %1;").arg(pld::style::accent(palette()).name());
-    if (nowState_->styleSheet() != color) nowState_->setStyleSheet(color);
+    // Both custom painters already use the live accent; do not overwrite
+    // the local typography stylesheet during playback updates.
     // Keep the title row's geometry stable while stopped; its text and glyph are cleared above/below.
     nowState_->setVisible(true);
     nowTitle_->setVisible(true);
