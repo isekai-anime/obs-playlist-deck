@@ -67,6 +67,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QScrollBar>
 #include <QMenu>
 #include <QPainter>
 #include <QPaintEvent>
@@ -2359,11 +2360,23 @@ void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
         break;
     }
 
+    // Centre a newly started/staged item once, not on periodic playback ticks.
+    // Preserve the user's scroll position during an active list interaction.
+    const bool interacting = list_ && (
+        (QApplication::mouseButtons() != Qt::NoButton &&
+         (list_->underMouse() || list_->verticalScrollBar()->isSliderDown())) ||
+        QApplication::activePopupWidget() ||
+        (filterEdit_ && filterEdit_->hasFocus()));
+    const int previousScroll = list_ ? list_->verticalScrollBar()->value() : 0;
     rebuildList();
-    // Playback moved on its own: show where it went, without taking the
-    // selection away from wherever the operator put it.
-    if (row >= 0 && row < playlist_.size() && list_ && model_)
-        list_->scrollTo(model_->index(row), QAbstractItemView::EnsureVisible);
+    if (list_ && interacting) {
+        list_->verticalScrollBar()->setValue(previousScroll);
+    } else if (row >= 0 && row < playlist_.size() && list_ && model_) {
+        const bool moved = result.outcome == pld::PlaybackOutcome::Started ||
+                           result.outcome == pld::PlaybackOutcome::Staged;
+        list_->scrollTo(model_->index(row), moved ? QAbstractItemView::PositionAtCenter
+                                                 : QAbstractItemView::EnsureVisible);
+    }
     updateNowPlaying();
     updateTransportIcons();
 }
