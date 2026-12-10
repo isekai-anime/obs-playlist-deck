@@ -1618,18 +1618,20 @@ void PlaylistDock::buildUi() {
     cardCol->setContentsMargins(4, 2, 4, 1);
     cardCol->setSpacing(0); // measured optical gaps; preserve all control hit areas
 
-    auto* titleRow = new QHBoxLayout();
-    titleRow->setContentsMargins(0, 0, 0, 0);
+    auto* nowBand = new QWidget(card_);
+    nowBand->setObjectName(QStringLiteral("pldNowPlayingBand"));
+    nowBand->setAttribute(Qt::WA_StyledBackground, true);
+    auto* titleRow = new QHBoxLayout(nowBand);
+    titleRow->setContentsMargins(2, 0, 2, 0);
     titleRow->setSpacing(0);
     auto* nowTitle = new NowPlayingLabel();
     nowTitle_ = nowTitle;
-    // Explicit local font size survives OBS's inherited label stylesheet.
-    // Both custom painters and their size hints use the same resolved font.
-    const QString nowPlayingFontStyle = QStringLiteral("font-size:16px; font-weight:700;");
-    nowTitle_->setStyleSheet(nowPlayingFontStyle);
+    QFont titleFont = nowTitle_->font();
+    titleFont.setBold(true);
+    nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new NowPlayingStateLabel();
-    nowState_->setStyleSheet(nowPlayingFontStyle);
+    nowState_->setFont(titleFont);
     nowState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     nowState_->setTextFormat(Qt::PlainText);
     nowState_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -1641,7 +1643,8 @@ void PlaylistDock::buildUi() {
     titleRow->addWidget(nowTitle_, 1);
     nowMeta_->setParent(card_);
     nowMeta_->hide();
-    cardCol->addLayout(titleRow);
+    cardCol->addWidget(nowBand);
+    cardCol->addSpacing(2); // keep the seek handle clear of the title band
 
     seek_ = new SeekSlider();
     seek_->setObjectName("pldSeek");
@@ -2274,8 +2277,15 @@ void PlaylistDock::updateNowPlayingTitle() {
     const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
     if (nowState_->text() != prefix) nowState_->setText(prefix);
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
-    // Both custom painters already use the live accent; do not overwrite
-    // the local typography stylesheet during playback updates.
+    // Preserve the original label font and accent; highlight only the band.
+    const QString bandStyle = (playing || paused)
+        ? QStringLiteral("QWidget#pldNowPlayingBand { background-color:#363C46; border:0; border-radius:2px; }")
+        : QStringLiteral("QWidget#pldNowPlayingBand { background:transparent; border:0; }");
+    if (auto* band = nowTitle_->parentWidget()) {
+        if (band->objectName() == QStringLiteral("pldNowPlayingBand") &&
+            band->styleSheet() != bandStyle)
+            band->setStyleSheet(bandStyle);
+    }
     // Keep the title row's geometry stable while stopped; its text and glyph are cleared above/below.
     nowState_->setVisible(true);
     nowTitle_->setVisible(true);
