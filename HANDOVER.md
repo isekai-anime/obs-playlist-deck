@@ -396,3 +396,6 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3900'){throw 'Wron
 
 ## メインPC検証OBSシーン統合（2026/12/27）
 本人承認で C:\OBS_Main\config\obs-studio\basic\scenes\リアタイ.json の25 sources/5 scenesを C:\OBS_SubBackup\config\obs-studio\basic\scenes\アニメ.json の20 sources/9 scenesへ追加した別コレクション アニメ統合.json（1572697 bytes）を作成。重複4ソースは追加側に（メイン）を付与、UUID維持、scene itemsの名前参照を更新。45 sources/14 scenesおよびUUID/name参照検査成功。元ファイル・配信設定変更なし。本人画像 image(20261227-112739).webp で検証OBSのアニメ統合/通常シーン/メディア（メイン）の映像と音声メーター表示、配信停止を確認。全シーン個別動作未確認。R99維持、次はDeckのメディア（メイン）選択・動画再生・下段表示と中央フォーカス等の残確認。R100ビルドは残確認後。
+
+## R99レジューム実機成功（2026/12/27）
+RYZEN3900 C:\OBS_SubBackup アニメ統合、通常シーン、メディア（メイン）をDeckで選択。本人画像でDeckとOBS再生8秒一致。Deckのシーン復帰時に途中から再生ON、OBSソースのアクティブ時再開OFF、非アクティブ時ファイル閉じるOFF。通常→お知らせ→通常で本人『元の再生位置から再開した』。追加2件中1件成功。手動停止・一時停止維持は未確認。チャプターマーカーON指示、自動スキップOFF、保持欄空欄。中央フォーカスは30番選択画像で下部に残り、設定・発動条件の確認が必要。R100未ビルド。
