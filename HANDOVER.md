@@ -399,3 +399,12 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3900'){throw 'Wron
 
 ## R99レジューム実機成功（2026/12/27）
 RYZEN3900 C:\OBS_SubBackup アニメ統合、通常シーン、メディア（メイン）をDeckで選択。本人画像でDeckとOBS再生8秒一致。Deckのシーン復帰時に途中から再生ON、OBSソースのアクティブ時再開OFF、非アクティブ時ファイル閉じるOFF。通常→お知らせ→通常で本人『元の再生位置から再開した』。追加2件中1件成功。手動停止・一時停止維持は未確認。チャプターマーカーON指示、自動スキップOFF、保持欄空欄。中央フォーカスは30番選択画像で下部に残り、設定・発動条件の確認が必要。R100未ビルド。
+
+
+## R99残確認・R100統合修正候補（2026/12/27 20:56 JST）
+- R99はメインRYZEN3900 C:\OBS_SubBackup / アニメ統合で検証中、DLL SHA256 ED235DA52D7D09496CE02BD25B569CE9DCD01F7BC08873837652A5B56AF70DC9、R99 ZIP Library libfile_d3645f56d9b481918fa782dd760014c6。メイン本番・サブ本番や元シーンコレクションを変更しない。
+- 本人確認：通常→リアタイ等の離脱→通常で元位置から再開成功。リアタイ中に別ファイルをダブルクリックして通常へ戻る既存手動変更も本人「うんOKだ」。中央フォーカスは35番前後の画像と本人確認で成功。チャプターマーカー／Intro自動スキップは再読込後本人「スキップした」。同一ロード内で既スキップの章を再スキップしない既存 attemptedChapters_ は維持。第1期の対象特定ファイルの章末補完・第2期章挿入は未確認／未実施。元の固定10件は従来4件＋中央フォーカスの5/10、配信位置の選択成功1/1は別枠（前の記録では混算）。追加resume/keepは1/2、章2件は個別PASS未確定。
+- 不具合：Introのマーカーが保持ルール設定後も橙色、保持判定 ChapterKeep.hpp がIntroに非対応。ライト外観の背景が暗色固定。右固定の【枠名】位置を隣接と統一する本人指示。初回R100候補では配置変更時に全角gapへ戻す処理が残っていたため修正。本人「よしやれ あとこんかいでチェックした普段使う項目はデフォでONにしておけ」。
+- R100 branch r100-profile-alignment commit 8ea5f6d21509f7567b74ff7e123e0a04659e6906、R99から5ファイルのみ変更（PlaylistDock.cpp, ChapterKeep.hpp, SettingsStore.hpp/.cpp, test_dock_behavior.cpp）。共通5論理px、隣接側追加6px・右固定0維持、外観dark #363C46維持／light #CBCBCB（メイン比較画像の背景の代表RGB 203,203,203に合わせた指定値）・停止時透明維持、テーマ変更即時反映。Intro/番号付きIntroをOP、Outro/番号付きOutroをEDとして保持判定のみ拡張。スキップと橙マーカーは既存共通判定を使用。既定ON: sceneResume, chapterMarkersEnabled, chapterAutoSkip、既定キーワードに今回使用したintro追加。明示保存済み設定・キーワードを上書きしない。部分一致・動画プレビュー・自動シーン切替は既定OFF維持、個別保持ルールは空、重複防止ON維持、中央フォーカスは従来自動。OBS native設定の変更なし。レジュームはnative2項目がOFFの場合のみ対応、既存手動変更ロジックを変更しない。
+- 変更の3個のdoctestケース本体をC++17で独立実行、g++ -Wall -Wextra -Werror、43 assertions PASS（章保持19、残り静的な配置・テーマ・既定値検査）。Qt/OBSの実機・全suite未実施。5変更ファイルコミットから再取得して作業内容と完全一致、R99比較差分5ファイル限定。手動workflow .github/workflows/r100-profile-alignment-windows.yml main 26c9180104ce5881c3abda121971a53194f88566、製品SHA再取得照合、workflow_dispatchのみ、未起動。R100修正4件（枠名、保持、背景、初期値）実機0/4。R99復元資産は維持。
+- 次：本人がGitHub Actionsの Playlist Deck R100 Profile Alignment Windows をmainで手動Run workflow。実際のrun/ジョブ成功・全テスト・Artifactと外側/内側/両DLL SHA照合後にZIP提供。メインRYZEN3900の停止済み予備C:\OBS_SubBackupのみR99成功コマンドを当該R100ハッシュで更新。確認対象は両モード枠名位置、Intro保持（対象パス一致→橙解除→スキップしない、同じ章を一度スキップ済みの場合は別ファイルから戻す）、ライト/ダークの背景、未設定時のONおよび設定保存。通常復帰・手動選択は既存成功結果を維持。正式昇格・本番配布は未実施。追加開発なし。
