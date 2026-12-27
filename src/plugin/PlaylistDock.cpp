@@ -921,7 +921,7 @@ void PlaylistDock::setupFloatingAppearance() {
         row->addWidget(title, 0, Qt::AlignVCenter);
         // One full-width space between the title and profile. The profile
         // expands in the default right-aligned status mode.
-        const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
+        const int titleGap = 5; // Same title-to-profile gap in both modes.
         row->addSpacing(qMax(0, titleGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { font-size:14px; font-weight:600; background:transparent; }"));
@@ -1013,11 +1013,11 @@ void PlaylistDock::applyStreamStatusPlacement() {
     auto* row = qobject_cast<QHBoxLayout*>(floatingTitleBar_->layout());
     if (!row) return;
     const bool adjacent = settings_.streamStatusByProfile;
-    // Keep the original title gap in right-fixed mode.
+    // Keep the title-to-profile gap identical in both modes.
     if (auto* title = qobject_cast<QLabel*>(row->itemAt(0)->widget())) {
         const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
         if (auto* gap = row->itemAt(1)->spacerItem())
-            gap->changeSize(qMax(0, (adjacent ? 5 : titleGap) - row->spacing()), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+            gap->changeSize(qMax(0, titleGap - row->spacing()), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
         if (auto* gap = row->itemAt(3)->spacerItem())
             gap->changeSize(adjacent ? 6 : 0, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
     }
