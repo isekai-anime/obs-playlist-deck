@@ -74,7 +74,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.preventDuplicateAdds = o.value("preventDuplicateAdds").toBool(true);
     out.relativePaths = o.value("relativePaths").toBool(false);
     out.unmuteOnStart = o.value("unmuteOnStart").toBool(false);
-    out.sceneResume = o.value("sceneResume").toBool(false);
+    out.sceneResume = o.value("sceneResume").toBool(out.sceneResume);
     out.panicScene = o.value("panicScene").toString();
     out.autoSwitchEnabled = o.value("autoSwitchEnabled").toBool(false);
     out.autoSwitchScene = o.value("autoSwitchScene").toString();
@@ -86,8 +86,8 @@ DeckSettings SettingsStore::loadSettings() const {
     out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
     out.streamStatusByProfile = o.value("streamStatusByProfile").toBool(false);
     out.settingsTab = qBound(0, o.value("settingsTab").toInt(0), 3);
-    out.chapterMarkersEnabled = o.value("chapterMarkersEnabled").toBool(false);
-    out.chapterAutoSkip = o.value("chapterAutoSkip").toBool(false);
+    out.chapterMarkersEnabled = o.value("chapterMarkersEnabled").toBool(out.chapterMarkersEnabled);
+    out.chapterAutoSkip = o.value("chapterAutoSkip").toBool(out.chapterAutoSkip);
     out.chapterPartialMatch = o.value("chapterPartialMatch").toBool(false);
     out.chapterSkipWords = o.value("chapterSkipWords").toString(out.chapterSkipWords).left(1024);
     out.chapterKeepRules = o.value("chapterKeepRules").toString().left(8192);
