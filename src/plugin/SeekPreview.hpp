@@ -60,7 +60,7 @@ private:
     void updateChapters();
     void pollChapters();
     ChapterMarkers chapterMarkers_;
-    struct Chapter { qint64 start, end; int num, den; QString title; };
+    struct Chapter { long double startMs, endMs; QString title; };
     QList<Chapter> chapters_;
     QTimer chapterPoll_;
     std::unique_ptr<Decode> chapterDecode_;
