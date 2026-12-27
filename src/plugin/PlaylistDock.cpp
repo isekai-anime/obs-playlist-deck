@@ -211,6 +211,15 @@ QColor floatingTitleBackground(const QPalette& pal) {
     return base; // custom/system theme: use its own live surface
 }
 
+// Playback text uses the live host theme, just like the playlist delegate.
+bool lightPlaybackTheme() {
+    return floatingTitleBackground(QApplication::palette()).lightness() >= 128;
+}
+
+QColor playbackInk(const QPalette& pal) {
+    return lightPlaybackTheme() ? QColor("#24558C") : pld::style::accent(pal);
+}
+
 // A one-pixel inner edge: preserve the rectangular snap geometry and hit area.
 QColor floatingFrameInk(const QPalette& pal) {
     return floatingTitleBackground(pal).lightness() < 128 ? QColor("#55585c") : QColor("#b8b8b8");
@@ -715,7 +724,7 @@ protected:
         const qreal y = r.center().y() - 5.0;
         const qreal x = r.left() + 1.0;
         p.setPen(Qt::NoPen);
-        p.setBrush(pld::style::accent(palette()));
+        p.setBrush(playbackInk(palette()));
         if (state_ == 1) {
             QPolygonF triangle;
             triangle << QPointF(x, y) << QPointF(x + 10, y + 5.5)
@@ -726,7 +735,7 @@ protected:
             p.drawRect(QRectF(x + 7, y, 3, 11));
         }
         p.setFont(font());
-        p.setPen(pld::style::accent(palette()));
+        p.setPen(playbackInk(palette()));
         p.drawText(r.adjusted(16, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
     }
 private:
@@ -762,7 +771,7 @@ protected:
         QPainter p(this);
         p.setClipRect(contentsRect());
         p.setFont(font());
-        p.setPen(pld::style::accent(palette()));
+        p.setPen(playbackInk(palette()));
         const QRect r = contentsRect();
         const QFontMetrics metrics = fontMetrics();
         const int baseline = r.top() + (r.height() - metrics.height()) / 2 + metrics.ascent();
@@ -844,11 +853,11 @@ public:
         if (selected)
             painter->fillRect(opt.rect, QColor(0, 0, 0, 45));
         QColor ink = pld::style::textSecondary(pal);
-        const bool hostLight = floatingTitleBackground(QApplication::palette()).lightness() >= 128;
+        const bool hostLight = lightPlaybackTheme();
         if (selected) ink = hostLight ? QColor("#202020")
                             : (pal.color(QPalette::Base).lightness() < 128
                                 ? QColor(Qt::white) : pal.color(QPalette::Text));
-        if (current) ink = pld::style::accent(pal);
+        if (current) ink = playbackInk(pal);
         if (missing) ink = pld::style::warning(pal);
         // Use the same live OBS palette as the floating title bar. The
         // delegate option palette can differ from the host theme.
@@ -2520,9 +2529,9 @@ void PlaylistDock::updateNowPlayingTitle() {
     const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
     if (nowState_->text() != prefix) nowState_->setText(prefix);
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
-    // Preserve the original label font and accent; highlight only the band.
-    const QString bandColor = pld::style::isDark(palette())
-        ? QStringLiteral("#363C46") : QStringLiteral("#CBCBCB");
+    // Keep the original font and band geometry; change only the light theme colors.
+    const QString bandColor = lightPlaybackTheme()
+        ? QStringLiteral("#DCE3E8") : QStringLiteral("#363C46");
     const QString bandStyle = (playing || paused)
         ? QStringLiteral("QWidget#pldNowPlayingBand { background-color:%1; border:0; border-radius:2px; }").arg(bandColor)
         : QStringLiteral("QWidget#pldNowPlayingBand { background:transparent; border:0; }");
