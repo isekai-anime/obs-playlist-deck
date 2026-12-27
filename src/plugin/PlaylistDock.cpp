@@ -94,7 +94,6 @@
 #include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
-#include <QWidgetAction>
 #include <QWindow>
 #include <QScopedValueRollback>
 
@@ -256,7 +255,7 @@ QString opacitySliderSheet(const QPalette& pal) {
         "QSlider::groove:horizontal { height:2px; background:%2; border:0; }"
         "QSlider::sub-page:horizontal { background:%3; }"
         "QSlider::add-page:horizontal { background:%2; }"
-        "QSlider::handle:horizontal { background:%1; width:12px; margin:-2px 0; border:0; border-radius:2px; }")
+        "QSlider::handle:horizontal { background:%1; width:12px; margin:-5px 0; border:0; border-radius:2px; }")
         .arg(ink, track, fill.name());
 }
 
@@ -3708,44 +3707,54 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     };
     addStatusPosition(T("Settings.StreamStatusRight"), false);
     addStatusPosition(T("Settings.StreamStatusByProfile"), true);
-    auto* opacityMenu = menu.addMenu(T("Settings.PlaylistOpacity"));
-    auto* opacityWidget = new QWidget(opacityMenu);
-    auto* opacityRow = new QHBoxLayout(opacityWidget);
-    opacityRow->setContentsMargins(10, 6, 10, 6);
+    // Menus can consume mouse presses on embedded sliders, especially in a
+    // submenu. Complete the menu selection before opening the real control.
+    auto* opacityAction = menu.addAction(T("Settings.PlaylistOpacity"));
+    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    opacityAction->setEnabled(dock && dock->isFloating() && dock->isWindow());
+    add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
+    const auto* chosen = menu.exec(list_->viewport()->mapToGlobal(pos));
+    if (chosen != opacityAction || obsShutdown_) return;
+    dock = qobject_cast<QDockWidget*>(parentWidget());
+    if (!dock || !dock->isFloating() || !dock->isWindow()) return;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(T("Settings.PlaylistOpacity"));
+    dialog.setWindowModality(Qt::WindowModal);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(12, 10, 12, 10);
+    layout->setSpacing(8);
+    auto* opacityRow = new QHBoxLayout();
     opacityRow->setSpacing(8);
-    auto* slider = new QSlider(Qt::Horizontal, opacityWidget);
+    auto* slider = new QSlider(Qt::Horizontal, &dialog);
     slider->setRange(30, 100);
     slider->setSingleStep(1);
     slider->setPageStep(5);
-    slider->setMinimumWidth(132);
-    slider->setValue(settings_.floatingOpacity);
+    slider->setMinimumWidth(200);
+    slider->setMinimumHeight(24);
+    const int savedOpacity = settings_.floatingOpacity;
+    slider->setValue(savedOpacity);
     slider->setAccessibleName(T("Settings.PlaylistOpacity"));
     slider->setStyleSheet(opacitySliderSheet(QApplication::palette()));
-    auto* percent = new QLabel(QString::number(slider->value()) + QStringLiteral("%"), opacityWidget);
+    auto* percent = new QLabel(QString::number(slider->value()) + QStringLiteral("%"), &dialog);
     percent->setFixedWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("100%")) + 4);
     percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     opacityRow->addWidget(slider, 1, Qt::AlignVCenter);
     opacityRow->addWidget(percent, 0, Qt::AlignVCenter);
-    auto* opacityAction = new QWidgetAction(opacityMenu);
-    opacityAction->setDefaultWidget(opacityWidget);
-    opacityMenu->addAction(opacityAction);
-    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
-    opacityMenu->setEnabled(dock && dock->isFloating() && dock->isWindow());
-    connect(slider, &QSlider::valueChanged, this, [this, percent](int value) {
+    layout->addLayout(opacityRow);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    connect(slider, &QSlider::valueChanged, &dialog, [this, percent](int value) {
         if (obsShutdown_) return;
         settings_.floatingOpacity = value;
         percent->setText(QString::number(value) + QStringLiteral("%"));
         applyPlaylistBackground();
     });
-    // One write when the submenu closes, including dismissal while dragging.
-    connect(opacityMenu, &QMenu::aboutToHide, this, [this, savedOpacity = settings_.floatingOpacity]() mutable {
-        if (!obsShutdown_ && savedOpacity != settings_.floatingOpacity) {
-            saveSettings();
-            savedOpacity = settings_.floatingOpacity;
-        }
-    });
-    add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
-    menu.exec(list_->viewport()->mapToGlobal(pos));
+    dialog.exec();
+    // Closing the adjustment commits the live value once, like the old control.
+    if (!obsShutdown_ && savedOpacity != settings_.floatingOpacity) saveSettings();
 }
 
 void PlaylistDock::onPlaySelected() {
