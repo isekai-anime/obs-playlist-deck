@@ -3575,6 +3575,42 @@
       "zh-CN": "已跳过 %1 个重复文件",
       "ja-JP": "重複ファイル%1件をスキップ",
       "ko-KR": "중복 파일 %1개 건너뜀"
+    },
+    "Settings.PlaylistOpacity": {
+      "en-US": "Playlist background opacity",
+      "it-IT": "Opacità dello sfondo della playlist",
+      "es-ES": "Opacidad del fondo de la lista",
+      "fr-FR": "Opacité du fond de la liste",
+      "de-DE": "Deckkraft des Wiedergabelistenhintergrunds",
+      "pt-BR": "Opacidade do fundo da lista",
+      "ru-RU": "Непрозрачность фона списка",
+      "zh-CN": "播放列表背景不透明度",
+      "ja-JP": "プレイリスト背景の透過調整",
+      "ko-KR": "재생 목록 배경 불투명도"
+    },
+    "Window.Minimize": {
+      "en-US": "Minimize",
+      "it-IT": "Riduci a icona",
+      "es-ES": "Minimizar",
+      "fr-FR": "Réduire",
+      "de-DE": "Minimieren",
+      "pt-BR": "Minimizar",
+      "ru-RU": "Свернуть",
+      "zh-CN": "最小化",
+      "ja-JP": "最小化",
+      "ko-KR": "최소화"
+    },
+    "Window.Close": {
+      "en-US": "Close",
+      "it-IT": "Chiudi",
+      "es-ES": "Cerrar",
+      "fr-FR": "Fermer",
+      "de-DE": "Schließen",
+      "pt-BR": "Fechar",
+      "ru-RU": "Закрыть",
+      "zh-CN": "关闭",
+      "ja-JP": "閉じる",
+      "ko-KR": "닫기"
     }
   }
 }
