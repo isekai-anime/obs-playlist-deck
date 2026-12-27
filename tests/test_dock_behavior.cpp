@@ -859,11 +859,33 @@ TEST_CASE("R100 title alignment uses one gap and playing band follows the theme"
     CHECK(placement.find("gap->changeSize(qMax(0, kTitleProfileGap - row->spacing())") != std::string::npos);
     CHECK(placement.find("adjacent ? 6 : 0") != std::string::npos);
     const auto band = bodyOf(dock, "void PlaylistDock::updateNowPlayingTitle()");
-    CHECK(band.find("pld::style::isDark(palette())") != std::string::npos);
+    CHECK(band.find("lightPlaybackTheme()") != std::string::npos);
     CHECK(band.find("#363C46") != std::string::npos);
-    CHECK(band.find("#CBCBCB") != std::string::npos);
+    CHECK(band.find("#DCE3E8") != std::string::npos);
     CHECK(band.find("background:transparent") != std::string::npos);
     CHECK(bodyOf(dock, "void PlaylistDock::themeChanged()").find("updateNowPlayingTitle();") != std::string::npos);
+}
+
+TEST_CASE("R101 light playback ink is shared only by current playback labels and row") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto theme = bodyOf(dock, "bool lightPlaybackTheme()");
+    CHECK(theme.find("floatingTitleBackground(QApplication::palette()).lightness() >= 128") != std::string::npos);
+    const auto ink = bodyOf(dock, "QColor playbackInk(const QPalette& pal)");
+    CHECK(ink.find("lightPlaybackTheme() ? QColor(\"#24558C\") : pld::style::accent(pal)") != std::string::npos);
+    const auto state = bodyOf(dock, "class NowPlayingStateLabel");
+    CHECK(state.find("p.setBrush(playbackInk(palette()))") != std::string::npos);
+    CHECK(state.find("p.setPen(playbackInk(palette()))") != std::string::npos);
+    const auto title = bodyOf(dock, "class NowPlayingLabel");
+    CHECK(title.find("p.setPen(playbackInk(palette()))") != std::string::npos);
+    const auto row = bodyOf(dock, "class ItemDelegate");
+    CHECK(row.find("if (current) ink = playbackInk(pal);") != std::string::npos);
+    CHECK(row.find("if (missing) ink = pld::style::warning(pal);") != std::string::npos);
+    CHECK(row.find("range.format.setForeground(pld::style::accent(pal))") != std::string::npos);
+    const auto band = bodyOf(dock, "void PlaylistDock::updateNowPlayingTitle()");
+    CHECK(band.find("lightPlaybackTheme()") != std::string::npos);
+    CHECK(band.find("#DCE3E8") != std::string::npos);
+    CHECK(band.find("#363C46") != std::string::npos);
+    CHECK(band.find("background:transparent") != std::string::npos);
 }
 
 TEST_CASE("R100 normal-use features are enabled by default without forcing saved values") {
