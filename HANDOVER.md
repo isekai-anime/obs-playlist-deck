@@ -327,3 +327,6 @@ RYZEN3700Xの対象12 MKVを読み取り専用で実査。各章0件、長さ143
 
 ## R80 ChapterFix 手動ビルド実行（2026/12/27）
 本人がメインPCから手動起動。Run 52077791923 / job 161027114831、対象製品SHA 4682c8a596da2d09768490e3084e7213c17ec8b9、workflow main d3ba19f508a7ada1e2496dba0a30a6d9a28b924f。既存coreテスト構築・再生回帰・編集ガード・全既存suite成功、OBS/Qt依存取得中。Windowsプラグイン完成・ZIP・実機確認未完。サブPC再接続も読み取り専用。動画変更なし。重複起動しない。
+
+## 両PCの現行DLL再照合（2026/12/27）
+読み取り専用の実ファイルSHA256照合。メインRYZEN3900: OBS_Main=R84 (F209B5C7ED155FE2676041866C0DD1BFE5E5AD46849397156EA49917254BE5EA)、OBS_SubBackup=R94 (0756BF9000992CF80F47EED6B8B426720475CB6869B23370C0B0105462656924)。R94 D:\Downloads既存ZIPの外側SHA A4C723306B19EBC347C5F7B99F4D33982B6607A473760ABA7C7174F0F6DBE94B と内側両DLL SHA一致をメモリ内読取で確認。OBS_Sub_Conan/Long/Mix1/Mix2/NewおよびOBS_Testの6本体=R80。サブRYZEN3700X: 既存8本体全件R80 SHA F3705A33CF1D08EF9E716F4D427746A059FCA8C88D8FDFF06E6A06F2AA0E80DF。配置実物の確認でありロード中DLLは未照合。R95は候補、対象workflowの手動runなし、未採用。R80 ChapterFixをR84/R94に直接上書きしない。それぞれの成功コードを保護し、メイン系へのチャプター修正移植は改めて指定対象の範囲で実施。既存10項目リスト保全、実機合格と候補を区別。両PCで設定・DLL・配信変更なし。
