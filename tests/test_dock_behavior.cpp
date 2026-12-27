@@ -880,3 +880,59 @@ TEST_CASE("R100 normal-use features are enabled by default without forcing saved
     CHECK(config.find("bool seekPreviewEnabled = false;") != std::string::npos);
     CHECK(config.find("QString chapterKeepRules;") != std::string::npos);
 }
+
+TEST_CASE("floating caption controls are centred and opacity is in the playlist context menu") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto setup = bodyOf(dock, "void PlaylistDock::setupFloatingAppearance()");
+    const auto menu = bodyOf(dock, "void PlaylistDock::onContextMenu(const QPoint& pos)");
+    CHECK(setup.find("FloatingCaptionButton::Glyph::Minimize") != std::string::npos);
+    CHECK(setup.find("FloatingCaptionButton::Glyph::Close") != std::string::npos);
+    CHECK(setup.find("row->addWidget(minimize, 0, Qt::AlignVCenter)") != std::string::npos);
+    CHECK(setup.find("row->addWidget(close, 0, Qt::AlignVCenter)") != std::string::npos);
+    CHECK(setup.find("title->setContentsMargins(0, 0, 0, 2)") != std::string::npos);
+    CHECK(setup.find("new QSlider(Qt::Horizontal, bar)") == std::string::npos);
+    CHECK(setup.find("new StreamStatusDot(indicator)") != std::string::npos);
+    CHECK(dock.find("setFixedSize(28, 28)") != std::string::npos);
+    CHECK(dock.find("const QPointF centre = QRectF(rect()).center()") != std::string::npos);
+    CHECK(dock.find("constexpr qreal half = 6.0") != std::string::npos);
+    CHECK(dock.find("QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap)") != std::string::npos);
+    CHECK(dock.find("metrics.tightBoundingRect(reference_->text())") != std::string::npos);
+    CHECK(menu.find("new QWidgetAction(opacityMenu)") != std::string::npos);
+    CHECK(menu.find("slider->setRange(30, 100)") != std::string::npos);
+    CHECK(menu.find("slider->setSingleStep(1)") != std::string::npos);
+    CHECK(menu.find("opacitySliderSheet(QApplication::palette())") != std::string::npos);
+    CHECK(bodyOf(dock, "QString opacitySliderSheet(const QPalette& pal)").find("#569cff") != std::string::npos);
+    CHECK(menu.find("slider->setValue(settings_.floatingOpacity)") != std::string::npos);
+    CHECK(menu.find("settings_.floatingOpacity = value") != std::string::npos);
+    CHECK(menu.find("applyPlaylistBackground()") != std::string::npos);
+    CHECK(menu.find("savedOpacity = settings_.floatingOpacity") != std::string::npos);
+    CHECK(menu.find("saveSettings()") != std::string::npos);
+    CHECK(bodyOf(dock, "void PlaylistDock::applyPlaylistBackground()").find("root->setListBackground(viewport, settings_.floatingOpacity, floating)") != std::string::npos);
+}
+
+TEST_CASE("floating Deck independence is window-local and minimizing is not closing") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto independent = bodyOf(dock, "bool configureIndependentDeckWindow(QDockWidget* dock)");
+    CHECK(independent.find("!dock->isFloating() || !dock->isWindow()") != std::string::npos);
+    CHECK(independent.find("pid != GetCurrentProcessId()") != std::string::npos);
+    CHECK(independent.find("WS_CHILD") != std::string::npos);
+    CHECK(independent.find("window->setTransientParent(nullptr)") != std::string::npos);
+    CHECK(independent.find("SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0)") != std::string::npos);
+    CHECK(independent.find("(originalEx | WS_EX_APPWINDOW) & ~LONG_PTR(WS_EX_TOOLWINDOW)") != std::string::npos);
+    CHECK(independent.find("SWP_NOACTIVATE") != std::string::npos);
+    CHECK(independent.find("SetWindowLongPtrW(hwnd, GWL_EXSTYLE, originalEx)") != std::string::npos);
+    CHECK(independent.find("dock->setAttribute(Qt::WA_QuitOnClose, false)") != std::string::npos);
+    CHECK(independent.find("setParent(") == std::string::npos);
+    const auto setup = bodyOf(dock, "void PlaylistDock::setupFloatingAppearance()");
+    CHECK(setup.find("syncIndependentFloatingWindow())") != std::string::npos);
+    CHECK(setup.find("dock->showMinimized()") != std::string::npos);
+    CHECK(setup.find("connect(close, &QPushButton::clicked, dock, &QWidget::close)") != std::string::npos);
+    CHECK(setup.find("dock->setTitleBarWidget(original.data())") != std::string::npos);
+    const auto hide = bodyOf(dock, "void PlaylistDock::hideEvent(QHideEvent* event)");
+    CHECK(hide.find("!settings_.chapterAutoSkip && !floatingDeckMinimized()") != std::string::npos);
+    const auto tick = bodyOf(dock, "void PlaylistDock::onTick()");
+    CHECK(tick.find("seekPreview_->takeAutoSkip") < tick.find("if (!isVisible())"));
+    CHECK(tick.find("if (floatingDeckMinimized()) checkSchedule()") != std::string::npos);
+    CHECK(bodyOf(dock, "void PlaylistDock::shutdown()").find("uiTimer_->stop()") != std::string::npos);
+    CHECK(bodyOf(dock, "bool PlaylistDock::eventFilter(QObject* watched, QEvent* event)").find("QEvent::WinIdChange") != std::string::npos);
+}
