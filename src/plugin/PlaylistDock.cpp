@@ -223,7 +223,7 @@ public:
         adjacentStatus_ = adjacent;
         // In compact mode the full name is the preferred width, but a narrow
         // dock can still elide it. The right-aligned mode keeps its old policy.
-        setSizePolicy(adjacent ? QSizePolicy::Maximum : QSizePolicy::Ignored,
+        setSizePolicy(adjacent ? QSizePolicy::Preferred : QSizePolicy::Ignored,
                       QSizePolicy::Preferred);
         updateGeometry();
     }
@@ -233,8 +233,10 @@ public:
         if (adjacentStatus_) {
             const QString full = name_.isEmpty() ? QString() :
                 QStringLiteral("\u3010") + name_ + QStringLiteral("\u3011");
-            hint.setWidth(fontMetrics().horizontalAdvance(full) +
-                          contentsMargins().left() + contentsMargins().right());
+            const int fullWidth = fontMetrics().horizontalAdvance(full);
+            hint.setWidth(qMax(hint.width(), fullWidth +
+                          contentsMargins().left() + contentsMargins().right() +
+                          2 * margin() + 2));
         }
         return hint;
     }
