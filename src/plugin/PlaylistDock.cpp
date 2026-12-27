@@ -942,6 +942,7 @@ void PlaylistDock::setupFloatingAppearance() {
             indicatorRow->addWidget(label, 0, Qt::AlignVCenter);
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+        row->addSpacing(0); // Adjustable profile-to-status gap.
         row->addWidget(indicator, 0, Qt::AlignVCenter);
         // In adjacent mode the free space follows status, not the profile.
         streamStatusSpacer_ = new QWidget(bar);
@@ -1012,6 +1013,14 @@ void PlaylistDock::applyStreamStatusPlacement() {
     auto* row = qobject_cast<QHBoxLayout*>(floatingTitleBar_->layout());
     if (!row) return;
     const bool adjacent = settings_.streamStatusByProfile;
+    // Keep the original title gap in right-fixed mode.
+    if (auto* title = qobject_cast<QLabel*>(row->itemAt(0)->widget())) {
+        const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
+        if (auto* gap = row->itemAt(1)->spacerItem())
+            gap->changeSize(qMax(0, (adjacent ? 5 : titleGap) - row->spacing()), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+        if (auto* gap = row->itemAt(3)->spacerItem())
+            gap->changeSize(adjacent ? 6 : 0, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+    }
     static_cast<StreamProfileLabel*>(streamProfile_.data())->setAdjacentStatus(adjacent);
     row->setStretchFactor(streamProfile_.data(), adjacent ? 0 : 1);
     row->setStretchFactor(streamStatusSpacer_.data(), adjacent ? 1 : 0);
