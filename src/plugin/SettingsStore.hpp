@@ -25,7 +25,7 @@ struct DeckSettings {
     // default: the mute stays where the operator put it, which is what a live
     // tool should do unless told otherwise.
     bool unmuteOnStart = false;
-    bool sceneResume = false;
+    bool sceneResume = true;
     // Scene the panic button cuts to. Empty means panic only stops playback.
     QString panicScene;
     // Optional: when an item ends while it is on air, go to this scene with this
@@ -40,10 +40,10 @@ struct DeckSettings {
     int floatingOpacity = 100;
     bool streamStatusByProfile = false; // legacy right-aligned position by default
     int settingsTab = 0;
-    bool chapterMarkersEnabled = false;
-    bool chapterAutoSkip = false;
+    bool chapterMarkersEnabled = true;
+    bool chapterAutoSkip = true;
     bool chapterPartialMatch = false;
-    QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending");
+    QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending,intro");
     QString chapterKeepRules;
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
