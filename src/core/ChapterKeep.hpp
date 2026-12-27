@@ -20,8 +20,8 @@ inline bool keepTitleMatches(std::string_view s, std::string_view prefix) {
 }
 inline unsigned chapterKeepType(std::string_view s) {
     s = trimKeep(s);
-    if (keepTitleMatches(s, "op") || keepTitleMatches(s, "opening") || keepTitleMatches(s, "オープニング")) return KeepOP;
-    if (keepTitleMatches(s, "ed") || keepTitleMatches(s, "ending") || keepTitleMatches(s, "エンディング")) return KeepED;
+    if (keepTitleMatches(s, "op") || keepTitleMatches(s, "opening") || keepTitleMatches(s, "intro") || keepTitleMatches(s, "オープニング")) return KeepOP;
+    if (keepTitleMatches(s, "ed") || keepTitleMatches(s, "ending") || keepTitleMatches(s, "outro") || keepTitleMatches(s, "エンディング")) return KeepED;
     return KeepNone;
 }
 inline std::vector<ChapterKeepRule> parseChapterKeepRules(std::string_view text) {
