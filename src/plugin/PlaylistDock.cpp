@@ -94,6 +94,9 @@
 #include <QVariant>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWidgetAction>
+#include <QWindow>
+#include <QScopedValueRollback>
 
 #include <algorithm>
 #include <numeric>
@@ -132,6 +135,60 @@ BOOL CALLBACK collectDeckSnapWindows(HWND hwnd, LPARAM param) {
         c.rects.append(r);
     return TRUE;
 }
+
+// Make only the floating Deck's existing native window independent. OBS
+// keeps its QWidget parent, dock registration and destruction responsibility.
+bool configureIndependentDeckWindow(QDockWidget* dock) {
+    if (!dock || !dock->isFloating() || !dock->isWindow()) return false;
+    auto* window = dock->windowHandle();
+    if (!window || !window->isTopLevel()) return false;
+    const HWND hwnd = reinterpret_cast<HWND>(dock->winId());
+    DWORD pid = 0;
+    if (!hwnd || !IsWindow(hwnd) || !GetWindowThreadProcessId(hwnd, &pid) ||
+        pid != GetCurrentProcessId() || (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD))
+        return false;
+
+    const HWND owner = GetWindow(hwnd, GW_OWNER);
+    const QPointer<QWindow> transient = window->transientParent();
+    const LONG_PTR originalEx = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR wantedEx = (originalEx | WS_EX_APPWINDOW) & ~LONG_PTR(WS_EX_TOOLWINDOW);
+    if (!owner && !transient && wantedEx == originalEx) {
+        dock->setAttribute(Qt::WA_QuitOnClose, false);
+        return true;
+    }
+
+    // Keep the Qt transient-parent hint consistent with the real Win32 owner
+    // so a subsequent show/restore cannot silently reattach it to OBS.
+    if (transient) window->setTransientParent(nullptr);
+    if (owner) SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+    bool ok = GetWindow(hwnd, GW_OWNER) == nullptr;
+    const bool changeStyle = wantedEx != originalEx;
+    const bool reshow = ok && changeStyle && IsWindowVisible(hwnd) && !IsIconic(hwnd);
+    if (reshow) ShowWindow(hwnd, SW_HIDE);
+    if (ok && changeStyle) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wantedEx);
+        ok = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) == wantedEx;
+        if (ok)
+            ok = SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                SWP_NOOWNERZORDER | SWP_NOACTIVATE) != FALSE;
+    }
+    if (!ok) {
+        // Do not offer a minimize button without a recoverable taskbar window.
+        if (changeStyle) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, originalEx);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        }
+        if (owner) SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+        if (transient) window->setTransientParent(transient.data());
+    }
+    if (reshow) ShowWindow(hwnd, SW_SHOWNA);
+    if (ok) dock->setAttribute(Qt::WA_QuitOnClose, false);
+    return ok && GetWindow(hwnd, GW_OWNER) == nullptr &&
+        (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)) == WS_EX_APPWINDOW;
+}
 #endif
 
 // OBS 33.0.3 Yami variants: match the applied palette, not the saved
@@ -162,28 +219,110 @@ QColor floatingFrameInk(const QPalette& pal) {
 QString floatingTitleSheet(const QPalette& pal) {
     const QColor bg = floatingTitleBackground(pal);
     const QString ink = bg.lightness() < 128 ? QStringLiteral("#eeeeee") : QStringLiteral("#414141");
+    const QString hover = bg.lightness() < 128 ? QStringLiteral("rgba(255,255,255,24)") :
+                                                QStringLiteral("rgba(0,0,0,24)");
+    const QString pressed = bg.lightness() < 128 ? QStringLiteral("rgba(255,255,255,40)") :
+                                                  QStringLiteral("rgba(0,0,0,40)");
+    return QStringLiteral(
+        "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; border-top:1px solid %3; border-left:1px solid %3; border-right:1px solid %3; }"
+        "QLabel { color:%2; background:transparent; font-size:14px; font-weight:600; }"
+        "QPushButton { color:%2; background:transparent; border:0; padding:0; border-radius:2px; }"
+        "QPushButton#pldTitleMinimize:hover { background:%4; }"
+        "QPushButton#pldTitleMinimize:pressed { background:%5; }"
+        "QPushButton#pldTitleClose:hover { background:#b63d3d; }"
+        "QPushButton#pldTitleClose:pressed { background:#9f3030; }")
+        .arg(bg.name(), ink, floatingFrameInk(pal).name(), hover, pressed);
+}
+
+// The relocated opacity control retains R79's visible track and Acri accent.
+QString opacitySliderSheet(const QPalette& pal) {
+    const QColor bg = floatingTitleBackground(pal);
+    const QString ink = bg.lightness() < 128 ? QStringLiteral("#eeeeee") : QStringLiteral("#414141");
     const QString track = bg.lightness() < 128 ? QStringLiteral("#777777") : QStringLiteral("#999999");
-    // Acri uses a very dark primary; retain its blue family but use a visible fill.
     QColor fill = pal.color(QPalette::Highlight);
     if (pal.color(QPalette::Window) == QColor("#101010") &&
         pal.color(QPalette::Base) == QColor("#181819"))
         fill = QColor("#569cff");
     return QStringLiteral(
-        "QWidget#pldFloatingTitle { background:%1; border:0; border-radius:0px; border-top:1px solid %5; border-left:1px solid %5; border-right:1px solid %5; }"
-        "QLabel { color:%2; background:transparent; font-size:14px; font-weight:600; }"
-        "QSlider::groove:horizontal { height:2px; background:%3; border:0; }"
-        "QSlider::sub-page:horizontal { background:%4; }"
-        "QSlider::add-page:horizontal { background:%3; }"
-        "QSlider::handle:horizontal { background:%2; width:12px; margin:-2px 0; border:0; border-radius:2px; }"
-        "QPushButton { color:%2; background:transparent; border:0; padding:0; }"
-        "QPushButton:hover { background:#b63d3d; }")
-        .arg(bg.name(), ink, track, fill.name(), floatingFrameInk(pal).name());
+        "QSlider::groove:horizontal { height:2px; background:%2; border:0; }"
+        "QSlider::sub-page:horizontal { background:%3; }"
+        "QSlider::add-page:horizontal { background:%2; }"
+        "QSlider::handle:horizontal { background:%1; width:12px; margin:-2px 0; border:0; border-radius:2px; }")
+        .arg(ink, track, fill.name());
 }
 
 const char* kReleasesUrl = "https://github.com/angeloruggieridj/obs-playlist-deck/releases";
 
 // Localized string lookup (falls back to the key if a translation is missing).
 QString T(const char* key) { return QString::fromUtf8(obs_module_text(key)); }
+
+// One caption-button footprint and one geometric centre for both symbols.
+class FloatingCaptionButton final : public QPushButton {
+public:
+    enum class Glyph { Minimize, Close };
+    FloatingCaptionButton(Glyph glyph, QWidget* parent) : QPushButton(parent), glyph_(glyph) {
+        setObjectName(glyph_ == Glyph::Close ? QStringLiteral("pldTitleClose") :
+                                             QStringLiteral("pldTitleMinimize"));
+        setFixedSize(28, 28);
+        setFocusPolicy(Qt::StrongFocus);
+        const QString name = T(glyph_ == Glyph::Close ? "Window.Close" : "Window.Minimize");
+        setAccessibleName(name);
+        setToolTip(name);
+    }
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        QPushButton::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const bool dark = floatingTitleBackground(QApplication::palette()).lightness() < 128;
+        QColor ink = dark ? QColor("#eeeeee") : QColor("#414141");
+        if (glyph_ == Glyph::Close && (underMouse() || isDown()) && isEnabled()) ink = Qt::white;
+        if (!isEnabled()) ink.setAlpha(90);
+        const QPointF centre = QRectF(rect()).center();
+        constexpr qreal half = 6.0;
+        painter.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap));
+        if (glyph_ == Glyph::Close) {
+            painter.drawLine(centre + QPointF(-half, -half), centre + QPointF(half, half));
+            painter.drawLine(centre + QPointF(-half, half), centre + QPointF(half, -half));
+        } else {
+            painter.drawLine(centre + QPointF(-half, 0), centre + QPointF(half, 0));
+        }
+        if (hasFocus() && !underMouse()) {
+            painter.setPen(QPen(ink, 1.0, Qt::DotLine));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 2, 2);
+        }
+    }
+private:
+    Glyph glyph_;
+};
+
+// Replace the font-dependent bullet with an ink-centred, DPI-scaled circle.
+class StreamStatusDot final : public QLabel {
+public:
+    explicit StreamStatusDot(QWidget* parent) : QLabel(parent) {}
+    void setReference(QLabel* label) { reference_ = label; }
+    void setInk(const QColor& color) { ink_ = color; update(); }
+protected:
+    void paintEvent(QPaintEvent*) override {
+        if (text().isEmpty()) return;
+        QPointF centre = QRectF(contentsRect()).center();
+        if (reference_ && !reference_->text().isEmpty()) {
+            const QFontMetricsF metrics(reference_->font());
+            const QRectF ink = metrics.tightBoundingRect(reference_->text());
+            if (!ink.isEmpty())
+                centre.ry() += metrics.ascent() - metrics.height() / 2.0 + ink.center().y();
+        }
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ink_);
+        painter.drawEllipse(centre, 3.2, 3.2);
+    }
+private:
+    QPointer<QLabel> reference_;
+    QColor ink_;
+};
 
 // Shift one toolbar row without changing its parent card geometry or
 // touching the lower action row. The right edge remains anchored; the
@@ -919,22 +1058,26 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setAttribute(Qt::WA_TransparentForMouseEvents);
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        // The Latin title has a lower optical ink centre than Japanese status
+        // text in the reference capture; shift its contents up 1 logical px.
+        title->setContentsMargins(0, 0, 0, 2);
         row->addWidget(title, 0, Qt::AlignVCenter);
         // The profile expands in right-aligned status mode, but starts at
         // the same position as in adjacent mode.
         row->addSpacing(qMax(0, kTitleProfileGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { font-size:14px; font-weight:600; background:transparent; }"));
-        row->addWidget(streamProfile_.data(), 1);
+        row->addWidget(streamProfile_.data(), 1, Qt::AlignVCenter);
         auto* indicator = new QWidget(bar);
         auto* indicatorRow = new QHBoxLayout(indicator);
         indicatorRow->setContentsMargins(0, 0, 0, 0);
         indicatorRow->setSpacing(4);
-        streamDot_ = new QLabel(indicator);
+        streamDot_ = new StreamStatusDot(indicator);
         streamDot_->setFixedWidth(10);
         streamDot_->setAlignment(Qt::AlignCenter);
         streamLabel_ = new QLabel(indicator);
         streamLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        static_cast<StreamStatusDot*>(streamDot_.data())->setReference(streamLabel_.data());
         for (auto* label : {streamDot_.data(), streamLabel_.data()}) {
             label->setAttribute(Qt::WA_TransparentForMouseEvents);
             label->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
@@ -952,35 +1095,24 @@ void PlaylistDock::setupFloatingAppearance() {
         streamStatusSpacer_->hide();
         const int statusGap = 8; // logical pixels; keep the original right-side gap
         row->addSpacing(qMax(0, statusGap - row->spacing()));
-        auto* opacity = new QSlider(Qt::Horizontal, bar);
-        opacity->setRange(30, 100);
-        opacity->setSingleStep(1);
-        opacity->setPageStep(5);
-        opacity->setFixedSize(56, 18);
-        opacity->setValue(settings_.floatingOpacity);
-        opacity->setToolTip(QString::number(opacity->value()) + QStringLiteral("%"));
-        opacity->setAccessibleName(QStringLiteral("Playlist background opacity"));
-        row->addWidget(opacity, 0, Qt::AlignVCenter);
-        auto* close = new QPushButton(QStringLiteral("\u00d7"), bar);
-        close->setFixedSize(22, 22);
-        close->setStyleSheet(QStringLiteral("QPushButton { font-size:18px; font-weight:400; }"));
-        close->setAccessibleName(QStringLiteral("Close"));
+#ifdef Q_OS_WIN
+        auto* minimize = new FloatingCaptionButton(FloatingCaptionButton::Glyph::Minimize, bar);
+        floatingMinimizeButton_ = minimize;
+        minimize->setEnabled(false);
+        row->addWidget(minimize, 0, Qt::AlignVCenter);
+        connect(minimize, &QPushButton::clicked, this, [this, dock]() {
+            if (!obsShutdown_ && dock->isFloating() && dock->isWindow() &&
+                syncIndependentFloatingWindow())
+                dock->showMinimized();
+        });
+#endif
+        auto* close = new FloatingCaptionButton(FloatingCaptionButton::Glyph::Close, bar);
         close->setVisible(dock->features().testFlag(QDockWidget::DockWidgetClosable));
         row->addWidget(close, 0, Qt::AlignVCenter);
         connect(close, &QPushButton::clicked, dock, &QWidget::close);
         connect(dock, &QDockWidget::windowTitleChanged, title, &QLabel::setText);
         connect(dock, &QDockWidget::featuresChanged, close, [close](QDockWidget::DockWidgetFeatures features) {
             close->setVisible(features.testFlag(QDockWidget::DockWidgetClosable));
-        });
-        connect(opacity, &QSlider::valueChanged, this, [this, opacity](int value) {
-            if (obsShutdown_) return;
-            settings_.floatingOpacity = value;
-            opacity->setToolTip(QString::number(value) + QStringLiteral("%"));
-            applyPlaylistBackground();
-            if (!opacity->isSliderDown()) saveSettings();
-        });
-        connect(opacity, &QSlider::sliderReleased, this, [this]() {
-            if (!obsShutdown_) saveSettings();
         });
         applyStreamStatusPlacement();
         bar->hide();
@@ -994,8 +1126,10 @@ void PlaylistDock::setupFloatingAppearance() {
                 dock->setStyleSheet(originalDockStyle);
             }
 #ifdef Q_OS_WIN
-            if (dock->isFloating() && dock->isWindow())
+            if (dock->isFloating() && dock->isWindow()) {
                 SetPropW(reinterpret_cast<HWND>(dock->winId()), kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+                syncIndependentFloatingWindow();
+            }
 #endif
             if (!(dock->isFloating() && dock->isWindow())) clearResizeHover();
             dock->setAttribute(Qt::WA_Hover, dock->isFloating() && dock->isWindow());
@@ -1006,6 +1140,32 @@ void PlaylistDock::setupFloatingAppearance() {
         });
         sync();
     }
+}
+
+bool PlaylistDock::syncIndependentFloatingWindow() {
+#ifdef Q_OS_WIN
+    if (obsShutdown_ || floatingWindowSyncing_) return false;
+    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    if (!dock || !dock->isFloating() || !dock->isWindow() || !floatingTitleBar_ ||
+        dock->titleBarWidget() != floatingTitleBar_.data()) return false;
+    const QScopedValueRollback<bool> guard(floatingWindowSyncing_, true);
+    const bool ready = configureIndependentDeckWindow(dock);
+    if (floatingMinimizeButton_) floatingMinimizeButton_->setEnabled(ready);
+    if (dock->windowHandle())
+        SetPropW(reinterpret_cast<HWND>(dock->winId()), kDeckSnapProperty, reinterpret_cast<HANDLE>(1));
+    return ready;
+#else
+    return false;
+#endif
+}
+
+bool PlaylistDock::floatingDeckMinimized() const {
+    const auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    if (!dock || !dock->isFloating() || !dock->isWindow() || dock->isHidden()) return false;
+#ifdef Q_OS_WIN
+    if (dock->internalWinId() && IsIconic(reinterpret_cast<HWND>(dock->internalWinId()))) return true;
+#endif
+    return dock->isMinimized();
 }
 
 void PlaylistDock::applyStreamStatusPlacement() {
@@ -1084,6 +1244,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         const QString style = QStringLiteral("QLabel { color:%1; font-size:14px; font-weight:600; background:transparent; }").arg(color);
         streamLabel_->setStyleSheet(style);
         streamDot_->setStyleSheet(style);
+        static_cast<StreamStatusDot*>(streamDot_.data())->setInk(QColor(color));
         streamLabel_->setText(text);
         const QFontMetrics metrics(streamLabel_->font());
         streamLabel_->setFixedWidth(metrics.horizontalAdvance(text) + 2);
@@ -1093,6 +1254,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         return;
     }
     streamDot_->setText(streamDotLit_ ? QStringLiteral("\u25cf") : QString());
+    streamDot_->update();
 }
 
 void PlaylistDock::refreshStreamProfile() {
@@ -1335,6 +1497,23 @@ void PlaylistDock::clearResizeHover() {
 }
 
 bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
+#ifdef Q_OS_WIN
+    // Qt may recreate the platform handle on undock or screen changes.
+    // Reapply only once per actual show/handle event, never poll other windows.
+    if (!obsShutdown_ && watched == parentWidget()) {
+        if (!floatingWindowSyncing_ && !floatingWindowSyncPending_ &&
+            (event->type() == QEvent::WinIdChange || event->type() == QEvent::Show)) {
+            floatingWindowSyncPending_ = true;
+            QTimer::singleShot(0, this, [this]() {
+                floatingWindowSyncPending_ = false;
+                syncIndependentFloatingWindow();
+            });
+        }
+        if (event->type() == QEvent::WindowStateChange && floatingDeckMinimized() &&
+            uiTimer_ && !uiTimer_->isActive())
+            uiTimer_->start();
+    }
+#endif
     // Non-list controls accept external media as an append, never an internal move.
     if (content_ && !obsShutdown_ &&
         (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove ||
@@ -1576,7 +1755,7 @@ void PlaylistDock::showEvent(QShowEvent* event) {
 void PlaylistDock::hideEvent(QHideEvent* event) {
     if (seekPreview_) { seekPreview_->cancel(); if (!settings_.chapterAutoSkip) seekPreview_->clearChapters(); }
     QWidget::hideEvent(event);
-    if (uiTimer_ && !settings_.chapterAutoSkip) uiTimer_->stop();
+    if (uiTimer_ && !settings_.chapterAutoSkip && !floatingDeckMinimized()) uiTimer_->stop();
 }
 
 // ---- UI ------------------------------------------------------------------
@@ -3520,6 +3699,42 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     };
     addStatusPosition(T("Settings.StreamStatusRight"), false);
     addStatusPosition(T("Settings.StreamStatusByProfile"), true);
+    auto* opacityMenu = menu.addMenu(T("Settings.PlaylistOpacity"));
+    auto* opacityWidget = new QWidget(opacityMenu);
+    auto* opacityRow = new QHBoxLayout(opacityWidget);
+    opacityRow->setContentsMargins(10, 6, 10, 6);
+    opacityRow->setSpacing(8);
+    auto* slider = new QSlider(Qt::Horizontal, opacityWidget);
+    slider->setRange(30, 100);
+    slider->setSingleStep(1);
+    slider->setPageStep(5);
+    slider->setMinimumWidth(132);
+    slider->setValue(settings_.floatingOpacity);
+    slider->setAccessibleName(T("Settings.PlaylistOpacity"));
+    slider->setStyleSheet(opacitySliderSheet(QApplication::palette()));
+    auto* percent = new QLabel(QString::number(slider->value()) + QStringLiteral("%"), opacityWidget);
+    percent->setFixedWidth(percent->fontMetrics().horizontalAdvance(QStringLiteral("100%")) + 4);
+    percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    opacityRow->addWidget(slider, 1, Qt::AlignVCenter);
+    opacityRow->addWidget(percent, 0, Qt::AlignVCenter);
+    auto* opacityAction = new QWidgetAction(opacityMenu);
+    opacityAction->setDefaultWidget(opacityWidget);
+    opacityMenu->addAction(opacityAction);
+    auto* dock = qobject_cast<QDockWidget*>(parentWidget());
+    opacityMenu->setEnabled(dock && dock->isFloating() && dock->isWindow());
+    connect(slider, &QSlider::valueChanged, this, [this, percent](int value) {
+        if (obsShutdown_) return;
+        settings_.floatingOpacity = value;
+        percent->setText(QString::number(value) + QStringLiteral("%"));
+        applyPlaylistBackground();
+    });
+    // One write when the submenu closes, including dismissal while dragging.
+    connect(opacityMenu, &QMenu::aboutToHide, this, [this, savedOpacity = settings_.floatingOpacity]() mutable {
+        if (!obsShutdown_ && savedOpacity != settings_.floatingOpacity) {
+            saveSettings();
+            savedOpacity = settings_.floatingOpacity;
+        }
+    });
     add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
@@ -4081,7 +4296,10 @@ void PlaylistDock::onTick() {
             }
         }
     }
-    if (!isVisible()) return;
+    if (!isVisible()) {
+        if (floatingDeckMinimized()) checkSchedule();
+        return;
+    }
     refreshStreamStatus(true);
     checkSchedule();
     if (library_.active().scheduledStartMs < 0) updateNowPlayingTitle();
@@ -4519,6 +4737,15 @@ void PlaylistDock::loadSettings() {
 void PlaylistDock::applyLocale() {
     if (settings_.language != "auto" && !settings_.language.isEmpty())
         obs_module_set_locale(settings_.language.toUtf8().constData());
+    if (floatingTitleBar_) {
+        for (const auto& caption : {std::make_pair("pldTitleClose", "Window.Close"),
+                                   std::make_pair("pldTitleMinimize", "Window.Minimize")}) {
+            if (auto* button = floatingTitleBar_->findChild<QPushButton*>(QString::fromLatin1(caption.first))) {
+                button->setAccessibleName(T(caption.second));
+                button->setToolTip(T(caption.second));
+            }
+        }
+    }
 }
 
 void PlaylistDock::applyLocaleAndRebuild() {
