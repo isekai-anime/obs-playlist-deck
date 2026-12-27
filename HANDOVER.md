@@ -375,3 +375,6 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3900'){throw 'Wron
 
 ## R98予備OBS更新成功（2026/12/27）
 本人PowerShell成功出力: C:\OBS_SubBackup、DLL SHA256 0623B38798FD053FD83464C9D9C5FE26D8DF5EE98C14F152FF9CED01F5790F00、バックアップ D:\DevWork\Archive\BeforeR98_20261227_200445113。直前節の更新コマンド成功報告あり。次はCLaunch Deck検証を二重起動せず起動し、枠名隣接表示と右固定、幅変更、設定保持を確認。実機表示未確認、正式昇格なし。本番更新なし。
+
+## R98隣接表示成功・R99余白候補（2026/12/27）
+本人画像で【TV】完全表示・隣接表示成功。右固定・幅変更は未確認。本人が文字間隔のバランス改善を承認。R99 branch r99-title-spacing commit 9e2f1829e795b42e855f7fe3c243b3d575eaf7e2。隣接時タイトル間隔5論理px、枠名後追加6論理px、右固定は既存全角相当と追加0。見た目の実測値ではない。手動workflow .github/workflows/r99-title-spacing-windows.yml。未ビルド・未実機。R98予備稼働維持、本番未変更。次は手動ビルド、ZIP照合、予備更新、両表示確認。
