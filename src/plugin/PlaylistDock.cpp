@@ -341,6 +341,7 @@ int toolbarIconSize(const QString& resource) {
 }
 
 // Timings, named rather than sprinkled through the file as bare numbers.
+constexpr int kTitleProfileGap = 5;     // same title-to-profile gap in both placements
 constexpr int kTickMs = 500;             // playback position refresh
 constexpr int kStatusFadeMs = 6000;      // how long a transient status stays up
 constexpr int kLibraryDebounceMs = 800;  // coalesces bursts of library writes
@@ -919,10 +920,9 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         row->addWidget(title, 0, Qt::AlignVCenter);
-        // One full-width space between the title and profile. The profile
-        // expands in the default right-aligned status mode.
-        const int titleGap = 5; // Same title-to-profile gap in both modes.
-        row->addSpacing(qMax(0, titleGap - row->spacing()));
+        // The profile expands in right-aligned status mode, but starts at
+        // the same position as in adjacent mode.
+        row->addSpacing(qMax(0, kTitleProfileGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
         streamProfile_->setStyleSheet(QStringLiteral("QLabel { font-size:14px; font-weight:600; background:transparent; }"));
         row->addWidget(streamProfile_.data(), 1);
@@ -1014,10 +1014,9 @@ void PlaylistDock::applyStreamStatusPlacement() {
     if (!row) return;
     const bool adjacent = settings_.streamStatusByProfile;
     // Keep the title-to-profile gap identical in both modes.
-    if (auto* title = qobject_cast<QLabel*>(row->itemAt(0)->widget())) {
-        const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
+    if (row->count() > 3) {
         if (auto* gap = row->itemAt(1)->spacerItem())
-            gap->changeSize(qMax(0, titleGap - row->spacing()), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+            gap->changeSize(qMax(0, kTitleProfileGap - row->spacing()), 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
         if (auto* gap = row->itemAt(3)->spacerItem())
             gap->changeSize(adjacent ? 6 : 0, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
     }
@@ -1312,6 +1311,7 @@ void PlaylistDock::applyTheme() {
 void PlaylistDock::themeChanged() {
     if (obsShutdown_ || !content_) return;
     applyTheme();
+    updateNowPlayingTitle();
     if (floatingTitleBar_) {
         floatingTitleBar_->setStyleSheet(floatingTitleSheet(QApplication::palette()));
         if (auto* dock = qobject_cast<QDockWidget*>(parentWidget())) dock->update();
@@ -2342,8 +2342,10 @@ void PlaylistDock::updateNowPlayingTitle() {
     if (nowState_->text() != prefix) nowState_->setText(prefix);
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
     // Preserve the original label font and accent; highlight only the band.
+    const QString bandColor = pld::style::isDark(palette())
+        ? QStringLiteral("#363C46") : QStringLiteral("#CBCBCB");
     const QString bandStyle = (playing || paused)
-        ? QStringLiteral("QWidget#pldNowPlayingBand { background-color:#363C46; border:0; border-radius:2px; }")
+        ? QStringLiteral("QWidget#pldNowPlayingBand { background-color:%1; border:0; border-radius:2px; }").arg(bandColor)
         : QStringLiteral("QWidget#pldNowPlayingBand { background:transparent; border:0; }");
     if (auto* band = nowTitle_->parentWidget()) {
         if (band->objectName() == QStringLiteral("pldNowPlayingBand") &&
