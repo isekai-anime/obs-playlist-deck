@@ -919,15 +919,24 @@ TEST_CASE("floating caption controls are centred and opacity is in the playlist 
     CHECK(dock.find("constexpr qreal half = 6.0") != std::string::npos);
     CHECK(dock.find("QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap)") != std::string::npos);
     CHECK(dock.find("metrics.tightBoundingRect(reference_->text())") != std::string::npos);
-    CHECK(menu.find("new QWidgetAction(opacityMenu)") != std::string::npos);
+    CHECK(menu.find("menu.addAction(T(\"Settings.PlaylistOpacity\"))") != std::string::npos);
+    CHECK(menu.find("new QWidgetAction(opacityMenu)") == std::string::npos);
+    CHECK(menu.find("menu.exec(list_->viewport()->mapToGlobal(pos))") < menu.rfind("QDialog dialog(this)"));
+    CHECK(menu.find("if (chosen != opacityAction || obsShutdown_) return;") != std::string::npos);
+    CHECK(menu.find("new QSlider(Qt::Horizontal, &dialog)") != std::string::npos);
+    CHECK(menu.find("slider->setMinimumHeight(24)") != std::string::npos);
+    CHECK(menu.find("connect(slider, &QSlider::valueChanged, &dialog") != std::string::npos);
+    CHECK(menu.rfind("dialog.exec();") < menu.rfind("saveSettings();"));
+    CHECK(menu.find("QDialogButtonBox::Close") != std::string::npos);
     CHECK(menu.find("slider->setRange(30, 100)") != std::string::npos);
     CHECK(menu.find("slider->setSingleStep(1)") != std::string::npos);
     CHECK(menu.find("opacitySliderSheet(QApplication::palette())") != std::string::npos);
     CHECK(bodyOf(dock, "QString opacitySliderSheet(const QPalette& pal)").find("#569cff") != std::string::npos);
-    CHECK(menu.find("slider->setValue(settings_.floatingOpacity)") != std::string::npos);
+    CHECK(menu.find("slider->setValue(savedOpacity)") != std::string::npos);
     CHECK(menu.find("settings_.floatingOpacity = value") != std::string::npos);
     CHECK(menu.find("applyPlaylistBackground()") != std::string::npos);
-    CHECK(menu.find("savedOpacity = settings_.floatingOpacity") != std::string::npos);
+    CHECK(menu.find("const int savedOpacity = settings_.floatingOpacity") != std::string::npos);
+    CHECK(menu.find("if (!obsShutdown_ && savedOpacity != settings_.floatingOpacity) saveSettings();") != std::string::npos);
     CHECK(menu.find("saveSettings()") != std::string::npos);
     CHECK(bodyOf(dock, "void PlaylistDock::applyPlaylistBackground()").find("root->setListBackground(viewport, settings_.floatingOpacity, floating)") != std::string::npos);
 }
