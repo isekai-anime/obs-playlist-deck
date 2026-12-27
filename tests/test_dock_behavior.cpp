@@ -805,6 +805,14 @@ TEST_CASE("chapter keep rules preserve only selected OP and ED chapters") {
     CHECK_FALSE(pld::keepChapter(rules, "/series/episode 1.mkv", "ed"));
     CHECK(pld::keepChapter(rules, "/series/episode 12.mkv", "ending"));
     CHECK(pld::keepChapter(rules, "/other/episode.mkv", "opening"));
+    CHECK(pld::keepChapter(rules, "/series/episode 1.mkv", "intro"));
+    CHECK(pld::keepChapter(rules, "/other/episode.mkv", "intro 2"));
+    CHECK_FALSE(pld::keepChapter(rules, "/series/episode 1.mkv", "outro"));
+    CHECK(pld::keepChapter(rules, "/series/episode 12.mkv", "outro"));
+    CHECK_FALSE(pld::keepChapter(rules, "/unmatched/file.mkv", "intro"));
+    CHECK_FALSE(pld::keepChapter(rules, "/other/episode.mkv", "introduction"));
+    CHECK_FALSE(pld::keepChapter(rules, "/other/episode.mkv", "outro preview"));
+    CHECK_FALSE(pld::keepChapter(pld::parseChapterKeepRules(""), "/series/episode.mkv", "intro"));
     CHECK(pld::keepChapter(rules, "/other/episode.mkv", "op 2"));
     CHECK(pld::keepChapter(rules, "/other/episode.mkv", "ed1"));
     CHECK(pld::keepChapter(rules, "/other/episode.mkv", "エンディング"));
@@ -840,4 +848,35 @@ TEST_CASE("stream status position preserves the old default and is editable from
     CHECK(dock.find("addStatusPosition(T(\"Settings.StreamStatusByProfile\"), true)") != std::string::npos);
     const auto settings = bodyOf(dock, "void PlaylistDock::onOpenSettings()");
     CHECK(settings.find("if (statusPositionChanged) applyStreamStatusPlacement();") != std::string::npos);
+}
+
+TEST_CASE("R100 title alignment uses one gap and playing band follows the theme") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto setup = bodyOf(dock, "void PlaylistDock::setupFloatingAppearance()");
+    const auto placement = bodyOf(dock, "void PlaylistDock::applyStreamStatusPlacement()");
+    CHECK(dock.find("constexpr int kTitleProfileGap = 5;") != std::string::npos);
+    CHECK(setup.find("row->addSpacing(qMax(0, kTitleProfileGap - row->spacing()))") != std::string::npos);
+    CHECK(placement.find("gap->changeSize(qMax(0, kTitleProfileGap - row->spacing())") != std::string::npos);
+    CHECK(placement.find("adjacent ? 6 : 0") != std::string::npos);
+    const auto band = bodyOf(dock, "void PlaylistDock::updateNowPlayingTitle()");
+    CHECK(band.find("pld::style::isDark(palette())") != std::string::npos);
+    CHECK(band.find("#363C46") != std::string::npos);
+    CHECK(band.find("#CBCBCB") != std::string::npos);
+    CHECK(band.find("background:transparent") != std::string::npos);
+    CHECK(bodyOf(dock, "void PlaylistDock::themeChanged()").find("updateNowPlayingTitle();") != std::string::npos);
+}
+
+TEST_CASE("R100 normal-use features are enabled by default without forcing saved values") {
+    const auto config = readSource("src/plugin/SettingsStore.hpp");
+    const auto store = readSource("src/plugin/SettingsStore.cpp");
+    for (const std::string key : {"sceneResume", "chapterMarkersEnabled", "chapterAutoSkip"}) {
+        CHECK(config.find("bool " + key + " = true;") != std::string::npos);
+        CHECK(store.find("o.value(\"" + key + "\").toBool(out." + key + ")") != std::string::npos);
+        CHECK(store.find("o[\"" + key + "\"] = settings." + key) != std::string::npos);
+    }
+    CHECK(config.find("bool chapterPartialMatch = false;") != std::string::npos);
+    CHECK(config.find("gomi,料理人,なぎら,op,ed,ending,intro") != std::string::npos);
+    CHECK(store.find("o.value(\"chapterSkipWords\").toString(out.chapterSkipWords)") != std::string::npos);
+    CHECK(config.find("bool seekPreviewEnabled = false;") != std::string::npos);
+    CHECK(config.find("QString chapterKeepRules;") != std::string::npos);
 }
