@@ -55,6 +55,7 @@ private:
     QTabWidget* tabs_ = nullptr;
     QFontComboBox* playlistFont_ = nullptr;
     QSpinBox* playlistFontSize_ = nullptr;
+    QComboBox* streamStatusPosition_ = nullptr;
     QCheckBox* probe_ = nullptr;
     QCheckBox* preventDuplicateAdds_ = nullptr;
     QCheckBox* relativePaths_ = nullptr;

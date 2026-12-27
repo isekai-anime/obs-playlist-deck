@@ -170,6 +170,14 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent, con
     });
     inner->addWidget(resetFont);
     refreshPreview();
+    inner->addWidget(captionLabel(T("Settings.StreamStatusPosition")));
+    streamStatusPosition_ = new QComboBox();
+    streamStatusPosition_->setAccessibleName(T("Settings.StreamStatusPosition"));
+    streamStatusPosition_->addItem(T("Settings.StreamStatusRight"), false);
+    streamStatusPosition_->addItem(T("Settings.StreamStatusByProfile"), true);
+    streamStatusPosition_->setCurrentIndex(current.streamStatusByProfile ? 1 : 0);
+    streamStatusPosition_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    inner->addWidget(streamStatusPosition_);
     bodyCol->addWidget(group(T("Settings.FileAddition"), &inner));
     inner->addWidget(option(T("Settings.PreventDuplicateAdds"), T("Settings.PreventDuplicateAddsTip"), current.preventDuplicateAdds, &preventDuplicateAdds_));
 
@@ -349,6 +357,7 @@ DeckSettings SettingsDialog::result() const {
     out.settingsTab = selectedTab();
     out.playlistFont = playlistFont_->currentFont().family();
     out.playlistFontSize = playlistFontSize_->value();
+    out.streamStatusByProfile = streamStatusPosition_->currentData().toBool();
     out.enableProbe = probe_->isChecked();
     out.preventDuplicateAdds = preventDuplicateAdds_->isChecked();
     out.relativePaths = relativePaths_->isChecked();

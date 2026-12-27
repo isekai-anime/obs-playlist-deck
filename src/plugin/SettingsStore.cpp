@@ -84,6 +84,7 @@ DeckSettings SettingsStore::loadSettings() const {
     if (out.playlistFont.isEmpty()) out.playlistFont = QStringLiteral("Segoe UI Symbol");
     out.playlistFontSize = qBound(8, o.value("playlistFontSize").toInt(10), 24);
     out.floatingOpacity = qBound(30, o.value("floatingOpacity").toInt(100), 100);
+    out.streamStatusByProfile = o.value("streamStatusByProfile").toBool(false);
     out.settingsTab = qBound(0, o.value("settingsTab").toInt(0), 3);
     out.chapterMarkersEnabled = o.value("chapterMarkersEnabled").toBool(false);
     out.chapterAutoSkip = o.value("chapterAutoSkip").toBool(false);
@@ -121,6 +122,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["playlistFont"] = settings.playlistFont;
     o["playlistFontSize"] = settings.playlistFontSize;
     o["floatingOpacity"] = qBound(30, settings.floatingOpacity, 100);
+    o["streamStatusByProfile"] = settings.streamStatusByProfile;
     o["settingsTab"] = qBound(0, settings.settingsTab, 3);
     o["chapterMarkersEnabled"] = settings.chapterMarkersEnabled;
     o["chapterAutoSkip"] = settings.chapterAutoSkip;

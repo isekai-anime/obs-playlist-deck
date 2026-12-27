@@ -38,6 +38,7 @@ struct DeckSettings {
     QString playlistFont = QStringLiteral("Segoe UI Symbol");
     int playlistFontSize = 10;
     int floatingOpacity = 100;
+    bool streamStatusByProfile = false; // legacy right-aligned position by default
     int settingsTab = 0;
     bool chapterMarkersEnabled = false;
     bool chapterAutoSkip = false;

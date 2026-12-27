@@ -208,6 +208,7 @@ private:
 
     void buildUi();
     void refreshStreamStatus(bool tick = false);
+    void applyStreamStatusPlacement();
     void rebuildList();
     void applyFilter();
     void moveSearch(int direction);
@@ -382,6 +383,7 @@ private:
     QPushButton* undoBtn_ = nullptr;
     QPointer<QWidget> floatingTitleBar_;
     QPointer<QLabel> streamProfile_;
+    QPointer<QWidget> streamStatusSpacer_;
     QPointer<QLabel> streamDot_;
     QPointer<QLabel> streamLabel_;
     bool streamReady_ = false;

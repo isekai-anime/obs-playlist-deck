@@ -813,3 +813,31 @@ TEST_CASE("chapter keep rules preserve only selected OP and ED chapters") {
     CHECK_FALSE(pld::keepChapter(rules, "/other/episode.mkv", "operation"));
     CHECK_FALSE(pld::keepChapter(pld::parseChapterKeepRules(""), "/series/episode.mkv", "op"));
 }
+
+TEST_CASE("stream status position preserves the old default and is editable from both menus") {
+    const auto store = readSource("src/plugin/SettingsStore.cpp");
+    const auto config = readSource("src/plugin/SettingsStore.hpp");
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto dialog = readSource("src/plugin/SettingsDialog.cpp");
+    CHECK(config.find("bool streamStatusByProfile = false") != std::string::npos);
+    CHECK(store.find("o.value(\"streamStatusByProfile\").toBool(false)") != std::string::npos);
+    CHECK(store.find("o[\"streamStatusByProfile\"] = settings.streamStatusByProfile") != std::string::npos);
+    CHECK(dialog.find("streamStatusPosition_->addItem(T(\"Settings.StreamStatusRight\"), false)") != std::string::npos);
+    CHECK(dialog.find("streamStatusPosition_->addItem(T(\"Settings.StreamStatusByProfile\"), true)") != std::string::npos);
+    CHECK(dialog.find("out.streamStatusByProfile = streamStatusPosition_->currentData().toBool()") != std::string::npos);
+    const auto setup = bodyOf(dock, "void PlaylistDock::setupFloatingAppearance()");
+    CHECK(setup.find("applyStreamStatusPlacement()") != std::string::npos);
+    const auto placement = bodyOf(dock, "void PlaylistDock::applyStreamStatusPlacement()");
+    REQUIRE_FALSE(placement.empty());
+    CHECK(placement.find("setAdjacentStatus(adjacent)") != std::string::npos);
+    CHECK(placement.find("setStretchFactor(streamProfile_.data(), adjacent ? 0 : 1)") != std::string::npos);
+    CHECK(placement.find("setStretchFactor(streamStatusSpacer_.data(), adjacent ? 1 : 0)") != std::string::npos);
+    CHECK(placement.find("streamStatusSpacer_->setVisible(adjacent)") != std::string::npos);
+    CHECK(placement.find("controller_") == std::string::npos);
+    CHECK(placement.find("engine_") == std::string::npos);
+    CHECK(dock.find("settings_.streamStatusByProfile = adjacent;") != std::string::npos);
+    CHECK(dock.find("addStatusPosition(T(\"Settings.StreamStatusRight\"), false)") != std::string::npos);
+    CHECK(dock.find("addStatusPosition(T(\"Settings.StreamStatusByProfile\"), true)") != std::string::npos);
+    const auto settings = bodyOf(dock, "void PlaylistDock::onOpenSettings()");
+    CHECK(settings.find("if (statusPositionChanged) applyStreamStatusPlacement();") != std::string::npos);
+}

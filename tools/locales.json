@@ -912,6 +912,42 @@
       "ru-RU": "Сбросить шрифт",
       "zh-CN": "重置字体"
     },
+    "Settings.StreamStatusPosition": {
+      "en-US": "Stream status position",
+      "it-IT": "Posizione dello stato della diretta",
+      "es-ES": "Posición del estado de emisión",
+      "fr-FR": "Position de l’état de diffusion",
+      "de-DE": "Position des Streamstatus",
+      "pt-BR": "Posição do status da transmissão",
+      "ru-RU": "Положение статуса трансляции",
+      "zh-CN": "直播状态位置",
+      "ja-JP": "配信ステータスの表示位置",
+      "ko-KR": "방송 상태 표시 위치"
+    },
+    "Settings.StreamStatusRight": {
+      "en-US": "Fixed on the right",
+      "it-IT": "Fisso a destra",
+      "es-ES": "Fijo a la derecha",
+      "fr-FR": "Fixe à droite",
+      "de-DE": "Rechts fixiert",
+      "pt-BR": "Fixo à direita",
+      "ru-RU": "Справа",
+      "zh-CN": "固定在右侧",
+      "ja-JP": "右側に固定",
+      "ko-KR": "오른쪽에 고정"
+    },
+    "Settings.StreamStatusByProfile": {
+      "en-US": "Next to the profile name",
+      "it-IT": "Accanto al nome del profilo",
+      "es-ES": "Junto al nombre del perfil",
+      "fr-FR": "À côté du nom du profil",
+      "de-DE": "Neben dem Profilnamen",
+      "pt-BR": "Ao lado do nome do perfil",
+      "ru-RU": "Рядом с названием профиля",
+      "zh-CN": "在配置名称旁边",
+      "ja-JP": "枠名の隣",
+      "ko-KR": "프로필 이름 옆"
+    },
     "Btn.Rename": {
       "en-US": "Rename",
       "it-IT": "Rinomina",

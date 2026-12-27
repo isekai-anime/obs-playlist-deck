@@ -214,7 +214,35 @@ public:
     void setProfileName(const QString& name) {
         if (name_ == name) return;
         name_ = name;
+        if (adjacentStatus_) updateGeometry();
         updateElision();
+    }
+
+    void setAdjacentStatus(bool adjacent) {
+        if (adjacentStatus_ == adjacent) return;
+        adjacentStatus_ = adjacent;
+        // In compact mode the full name is the preferred width, but a narrow
+        // dock can still elide it. The right-aligned mode keeps its old policy.
+        setSizePolicy(adjacent ? QSizePolicy::Maximum : QSizePolicy::Ignored,
+                      QSizePolicy::Preferred);
+        updateGeometry();
+    }
+
+    QSize sizeHint() const override {
+        QSize hint = QLabel::sizeHint();
+        if (adjacentStatus_) {
+            const QString full = name_.isEmpty() ? QString() :
+                QStringLiteral("\u3010") + name_ + QStringLiteral("\u3011");
+            hint.setWidth(fontMetrics().horizontalAdvance(full) +
+                          contentsMargins().left() + contentsMargins().right());
+        }
+        return hint;
+    }
+
+    QSize minimumSizeHint() const override {
+        QSize hint = QLabel::minimumSizeHint();
+        if (adjacentStatus_) hint.setWidth(0);
+        return hint;
     }
 
 protected:
@@ -226,8 +254,10 @@ protected:
     void changeEvent(QEvent* event) override {
         QLabel::changeEvent(event);
         if (event->type() == QEvent::FontChange ||
-            event->type() == QEvent::StyleChange)
+            event->type() == QEvent::StyleChange) {
+            if (adjacentStatus_) updateGeometry();
             updateElision();
+        }
     }
 
 private:
@@ -245,6 +275,7 @@ private:
     }
 
     QString name_;
+    bool adjacentStatus_ = false;
 };
 
 // Toolbar metrics, in logical pixels. The glyph matches what tintedIcon()
@@ -886,8 +917,8 @@ void PlaylistDock::setupFloatingAppearance() {
         title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         title->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         row->addWidget(title, 0, Qt::AlignVCenter);
-        // One full-width space between the title and profile; the only
-        // expanding column is the profile, keeping status next to the slider.
+        // One full-width space between the title and profile. The profile
+        // expands in the default right-aligned status mode.
         const int titleGap = QFontMetrics(title->font()).horizontalAdvance(QStringLiteral("\u3000"));
         row->addSpacing(qMax(0, titleGap - row->spacing()));
         streamProfile_ = new StreamProfileLabel(bar);
@@ -910,7 +941,13 @@ void PlaylistDock::setupFloatingAppearance() {
         }
         indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(indicator, 0, Qt::AlignVCenter);
-        const int statusGap = 8; // logical pixels; keep status next to the fixed slider
+        // In adjacent mode the free space follows status, not the profile.
+        streamStatusSpacer_ = new QWidget(bar);
+        streamStatusSpacer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        streamStatusSpacer_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        row->addWidget(streamStatusSpacer_.data(), 1);
+        streamStatusSpacer_->hide();
+        const int statusGap = 8; // logical pixels; keep the original right-side gap
         row->addSpacing(qMax(0, statusGap - row->spacing()));
         auto* opacity = new QSlider(Qt::Horizontal, bar);
         opacity->setRange(30, 100);
@@ -942,6 +979,7 @@ void PlaylistDock::setupFloatingAppearance() {
         connect(opacity, &QSlider::sliderReleased, this, [this]() {
             if (!obsShutdown_) saveSettings();
         });
+        applyStreamStatusPlacement();
         bar->hide();
         const auto sync = [this, dock, bar, original, originalDockStyle]() {
             if (obsShutdown_) return;
@@ -965,6 +1003,18 @@ void PlaylistDock::setupFloatingAppearance() {
         });
         sync();
     }
+}
+
+void PlaylistDock::applyStreamStatusPlacement() {
+    if (!floatingTitleBar_ || !streamProfile_ || !streamStatusSpacer_) return;
+    auto* row = qobject_cast<QHBoxLayout*>(floatingTitleBar_->layout());
+    if (!row) return;
+    const bool adjacent = settings_.streamStatusByProfile;
+    static_cast<StreamProfileLabel*>(streamProfile_.data())->setAdjacentStatus(adjacent);
+    row->setStretchFactor(streamProfile_.data(), adjacent ? 0 : 1);
+    row->setStretchFactor(streamStatusSpacer_.data(), adjacent ? 1 : 0);
+    streamStatusSpacer_->setVisible(adjacent);
+    row->invalidate();
 }
 
 void PlaylistDock::applyPlaylistBackground() {
@@ -3443,6 +3493,20 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
         action->setToolTip(T(m.tipKey));
         connect(action, &QAction::triggered, this, [this, mode = m.mode]() { wsSetMode(static_cast<int>(mode)); });
     }
+    auto* statusPositionMenu = menu.addMenu(T("Settings.StreamStatusPosition"));
+    const auto addStatusPosition = [this, statusPositionMenu](const QString& name, bool adjacent) {
+        auto* action = statusPositionMenu->addAction(name);
+        action->setCheckable(true);
+        action->setChecked(settings_.streamStatusByProfile == adjacent);
+        connect(action, &QAction::triggered, this, [this, adjacent]() {
+            if (obsShutdown_ || settings_.streamStatusByProfile == adjacent) return;
+            settings_.streamStatusByProfile = adjacent;
+            applyStreamStatusPlacement();
+            saveSettings();
+        });
+    };
+    addStatusPosition(T("Settings.StreamStatusRight"), false);
+    addStatusPosition(T("Settings.StreamStatusByProfile"), true);
     add(":/icons/settings.svg", T("Menu.OpenSettings"), &PlaylistDock::onOpenSettings);
     menu.exec(list_->viewport()->mapToGlobal(pos));
 }
@@ -4528,7 +4592,9 @@ void PlaylistDock::onOpenSettings() {
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
     const bool sceneResumeChanged = (edited.sceneResume != settings_.sceneResume);
+    const bool statusPositionChanged = (edited.streamStatusByProfile != settings_.streamStatusByProfile);
     settings_ = edited;
+    if (statusPositionChanged) applyStreamStatusPlacement();
     if (sceneResumeChanged) { sceneResume_.reset(); observeSceneResume(); }
     if (seekPreview_) {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
