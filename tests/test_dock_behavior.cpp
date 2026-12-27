@@ -916,9 +916,13 @@ TEST_CASE("floating caption controls are centred and opacity is in the playlist 
     CHECK(setup.find("new StreamStatusDot(indicator)") != std::string::npos);
     CHECK(dock.find("setFixedSize(28, 28)") != std::string::npos);
     CHECK(dock.find("const QPointF centre = QRectF(rect()).center()") != std::string::npos);
-    CHECK(dock.find("constexpr qreal half = 6.0") != std::string::npos);
+    CHECK(dock.find("constexpr qreal half = 5.5") != std::string::npos);
     CHECK(dock.find("QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap)") != std::string::npos);
     CHECK(dock.find("metrics.tightBoundingRect(reference_->text())") != std::string::npos);
+    const auto status = bodyOf(dock, "void PlaylistDock::refreshStreamStatus(bool tick)");
+    CHECK(status.find("state == 1 ? (dark ? QStringLiteral(\"#48d77b\") : QStringLiteral(\"#007A30\"))") != std::string::npos);
+    CHECK(status.find("state == 3 ? (dark ? QStringLiteral(\"#ef4444\") : QStringLiteral(\"#b42318\"))") != std::string::npos);
+    CHECK(status.find("state == 2 ? (dark ? QStringLiteral(\"#eab308\") : QStringLiteral(\"#805600\"))") != std::string::npos);
     CHECK(menu.find("menu.addAction(T(\"Settings.PlaylistOpacity\"))") != std::string::npos);
     CHECK(menu.find("new QWidgetAction(opacityMenu)") == std::string::npos);
     CHECK(menu.find("menu.exec(list_->viewport()->mapToGlobal(pos))") < menu.rfind("QDialog dialog(this)"));
