@@ -287,7 +287,7 @@ protected:
         if (glyph_ == Glyph::Close && (underMouse() || isDown()) && isEnabled()) ink = Qt::white;
         if (!isEnabled()) ink.setAlpha(90);
         const QPointF centre = QRectF(rect()).center();
-        constexpr qreal half = 6.0;
+        constexpr qreal half = 5.5;
         painter.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap));
         if (glyph_ == Glyph::Close) {
             painter.drawLine(centre + QPointF(-half, -half), centre + QPointF(half, half));
@@ -1247,7 +1247,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         const bool dark = floatingTitleBackground(QApplication::palette()).lightness() < 128;
         const QString color = state == 3 ? (dark ? QStringLiteral("#ef4444") : QStringLiteral("#b42318")) :
                               state == 2 ? (dark ? QStringLiteral("#eab308") : QStringLiteral("#805600")) :
-                              state == 1 ? (dark ? QStringLiteral("#48d77b") : QStringLiteral("#137333")) :
+                              state == 1 ? (dark ? QStringLiteral("#48d77b") : QStringLiteral("#007A30")) :
                                            (dark ? QStringLiteral("#b0b0b0") : QStringLiteral("#555555"));
         const QString style = QStringLiteral("QLabel { color:%1; font-size:14px; font-weight:600; background:transparent; }").arg(color);
         streamLabel_->setStyleSheet(style);
