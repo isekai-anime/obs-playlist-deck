@@ -1111,6 +1111,7 @@ void PlaylistDock::shutdown() {
 }
 
 void PlaylistDock::releaseSource() {
+    sceneResume_.reset();
     recordPlayback(true);
     if (seekPreview_) { seekPreview_->cancel(); seekPreview_->clearChapters(); }
     engine_.cancelQueuedNext();
@@ -1669,6 +1670,7 @@ void PlaylistDock::buildUi() {
     seekPreview_->configureChapters(settings_.chapterMarkersEnabled,
         [seekSlider](const QList<QPair<int, bool>>& markers) { seekSlider->setChapterMarkers(markers); });
     seekPreview_->setChapterSkipWords(settings_.chapterSkipWords, settings_.chapterPartialMatch);
+    seekPreview_->setChapterKeepRules(settings_.chapterKeepRules);
     seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     auto* seekRow = new QHBoxLayout();
     seekRow->setContentsMargins(0, 0, 0, 0);
@@ -2002,6 +2004,7 @@ void PlaylistDock::buildUi() {
             playIndex(selected);
         } else if (action == Action::Resume) {
             // Resume explicitly, never toggle based on a second state sample.
+            sceneResume_.cancelHold();
             recordPlayback(true);
             engine_.resumeAfterStop();
             controller_.play();
@@ -2346,6 +2349,7 @@ void PlaylistDock::playIndex(int row) {
 // remote event and the redraw all follow from that, rather than being repeated
 // at every call site the way they were when the dock did the deciding itself.
 void PlaylistDock::applyPlayback(const pld::PlaybackResult& result) {
+    if (result.outcome != pld::PlaybackOutcome::Nothing) sceneResume_.reset();
     if (seekPreview_) {
         seekPreview_->cancel();
         if (result.outcome != pld::PlaybackOutcome::Nothing) seekPreview_->clearChapters();
@@ -2450,6 +2454,7 @@ void PlaylistDock::onMediaStarted() {
     // setting on, every clip starts audible; with it off, the mute stays exactly
     // where it was put, across clips and across restarts (OBS owns it).
     if (settings_.unmuteOnStart && controller_.isMuted()) controller_.setMuted(false);
+    observeSceneResume();
     captureDuration();
     updateTransportIcons();
     recordPlayback(true);
@@ -2569,12 +2574,41 @@ void PlaylistDock::restoreTransition() {
     obs_frontend_source_list_free(&transitions);
 }
 
+void PlaylistDock::observeSceneResume() {
+    if (!settings_.sceneResume || obsShutdown_ || stagePauseWanted_ ||
+        !controller_.supportsSceneResume() || playlist_.currentIndex() < 0) {
+        sceneResume_.reset();
+        return;
+    }
+    const auto* item = playlist_.current();
+    if (!item) { sceneResume_.reset(); return; }
+    const QString file = QDir::cleanPath(QString::fromStdString(controller_.currentFile()));
+    const QString wanted = QDir::cleanPath(QString::fromStdString(item->path));
+    if (file.isEmpty() || file == QStringLiteral(".") || file.compare(wanted, Qt::CaseInsensitive) != 0) {
+        sceneResume_.reset();
+        return;
+    }
+    const auto action = sceneResume_.observe(true, controller_.bindingGeneration(),
+        file.toCaseFolded().toStdString(), controller_.isInProgram(),
+        controller_.isPlaying(), controller_.isPaused());
+    if (action == pld::SceneResumeAction::Pause) {
+        recordPlayback(true);
+        controller_.pause();
+        setTransportIconState(true);
+    } else if (action == pld::SceneResumeAction::Resume) {
+        controller_.play();
+        setTransportIconState(false);
+    } else return;
+    snapshotStatus();
+}
+
 void PlaylistDock::programLayoutChanged() {
     if (obsShutdown_) return;
     // Program or preview moved: a clip held behind "Load next (paused)" loads
     // as soon as the bound source is no longer on air.
     const auto result = engine_.programLayoutChanged();
     if (result.outcome == pld::PlaybackOutcome::Nothing) {
+        observeSceneResume();
         updateNowPlaying(); // the "staged, waiting" note may have changed
         return;
     }
@@ -2600,6 +2634,7 @@ void PlaylistDock::applyHistoryState(std::vector<pld::PlaylistItem> items, int /
     const bool hadCurrent = playlist_.current() != nullptr;
     playlist_.restoreEditedItems(std::move(items));
     if (hadCurrent && !playlist_.current()) {
+        sceneResume_.reset();
         stagePauseWanted_ = false;
         engine_.stop();
     }
@@ -2914,6 +2949,7 @@ void PlaylistDock::removeRows(std::vector<int> rows) {
         // The item that was playing is gone, so nothing is current any more —
         // and leaving the source playing a clip the playlist no longer knows
         // about is exactly the confusion this avoids.
+        sceneResume_.reset();
         stagePauseWanted_ = false;
         engine_.stop();
         setStatus(T("Status.StoppedItemRemoved"), StatusKind::Warning);
@@ -3418,6 +3454,7 @@ void PlaylistDock::onPlaySelected() {
 }
 
 void PlaylistDock::onTogglePlayPause() {
+    sceneResume_.cancelHold();
     recordPlayback(true);
     // Predict the requested state before asking OBS to change it. OBS media
     // state can lag the UI event, so paint the button from intent immediately.
@@ -3430,6 +3467,7 @@ void PlaylistDock::onTogglePlayPause() {
 }
 
 void PlaylistDock::onStop() {
+    sceneResume_.reset();
     recordPlayback(true);
     if (seek_) static_cast<SeekSlider*>(seek_)->clearPending();
     stagePauseWanted_ = false;
@@ -3484,6 +3522,7 @@ void PlaylistDock::onMuteChanged(bool muted) {
 // Stopping is not enough on its own: a stopped media source holds its last
 // frame, so the deck also cuts to a scene the operator nominated.
 void PlaylistDock::onPanic() {
+    sceneResume_.reset();
     recordPlayback(true);
     stagePauseWanted_ = false;
     engine_.stop(); // cancels pending stage and ignores late end notifications
@@ -4026,6 +4065,7 @@ void PlaylistDock::onSourceChanged(int) {
         engine_.cancelStage();
         engine_.cancelQueuedNext();
         stagePauseWanted_ = false;
+        sceneResume_.reset();
         controller_.unbind();
         if (!refreshing_) {
             settings_.source.clear();
@@ -4041,7 +4081,9 @@ void PlaylistDock::onSourceChanged(int) {
         engine_.cancelStage();
         engine_.cancelQueuedNext();
         stagePauseWanted_ = false;
+        sceneResume_.reset();
         controller_.bind(name.toStdString());
+        observeSceneResume();
     }
     setStatus(T("Status.BoundTo").arg(name), StatusKind::Info);
     updateMuteButton();
@@ -4485,11 +4527,14 @@ void PlaylistDock::onOpenSettings() {
     }
     const DeckSettings edited = dlg.result();
     const bool langChanged = (edited.language != settings_.language);
+    const bool sceneResumeChanged = (edited.sceneResume != settings_.sceneResume);
     settings_ = edited;
+    if (sceneResumeChanged) { sceneResume_.reset(); observeSceneResume(); }
     if (seekPreview_) {
         seekPreview_->configure(settings_.seekPreviewEnabled, settings_.seekPreviewWidth, settings_.seekPreviewDelayMs);
         seekPreview_->configureChapters(settings_.chapterMarkersEnabled);
         seekPreview_->setChapterSkipWords(settings_.chapterSkipWords, settings_.chapterPartialMatch);
+        seekPreview_->setChapterKeepRules(settings_.chapterKeepRules);
         seekPreview_->configureAutoSkip(settings_.chapterAutoSkip);
     }
     saveSettings();

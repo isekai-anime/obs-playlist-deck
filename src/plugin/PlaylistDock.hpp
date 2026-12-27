@@ -23,6 +23,7 @@
 #include "MediaScanner.hpp"
 #include "MediaSourceController.hpp"
 #include "PlaybackEngine.hpp"
+#include "SceneResume.hpp"
 #include "Playlist.hpp"
 #include "SettingsStore.hpp"
 
@@ -225,6 +226,7 @@ private:
     // Turns an engine decision into status text, a duration capture, a vendor
     // event and a redraw.
     void applyPlayback(const pld::PlaybackResult& result);
+    void observeSceneResume();
     void recordPlayback(bool force = false);
     bool loadPlaylistFile(const QString& path);
     // Shared by the Save button and the remote Save request: the extension
@@ -299,6 +301,7 @@ private:
     // members above it.
     pld::Playlist playlist_;
     MediaSourceController controller_;
+    pld::SceneResume sceneResume_;
     std::mt19937 rng_{std::random_device{}()};
     // Owns what plays next and when — the end-of-clip modes, the shuffle bag and
     // the staged-clip rule. All of it is unit-tested against a fake transport;

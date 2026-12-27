@@ -197,6 +197,8 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent, con
     inner->addWidget(option(T("Settings.Probe"), QString(), current.enableProbe, &probe_));
     inner->addWidget(option(T("Settings.UnmuteOnStart"), T("Settings.UnmuteOnStartTip"),
                             current.unmuteOnStart, &unmuteOnStart_));
+    inner->addWidget(option(T("Settings.SceneResume"), T("Settings.SceneResumeTip"),
+                            current.sceneResume, &sceneResume_));
 #ifdef Q_OS_WIN
     bodyCol->addWidget(group(T("Settings.SeekPreview"), &inner));
     inner->addWidget(option(T("Settings.SeekPreviewEnable"), T("Settings.SeekPreviewTip"),
@@ -233,6 +235,13 @@ SettingsDialog::SettingsDialog(const DeckSettings& current, QWidget* parent, con
     inner->addWidget(captionLabel(T("Settings.ChapterSkipPending")));
     inner->addWidget(option(T("Settings.ChapterPartialMatch"), T("Settings.ChapterPartialMatchTip"), current.chapterPartialMatch, &chapterPartialMatch_));
     inner->addWidget(option(T("Settings.OfflineSkip"), T("Settings.OfflineSkipTip"), current.chapterAutoSkip, &offlineSkip_));
+    inner->addWidget(captionLabel(T("Settings.ChapterKeepRules")));
+    chapterKeepRules_ = new QLineEdit(current.chapterKeepRules);
+    chapterKeepRules_->setMaxLength(8192);
+    chapterKeepRules_->setAccessibleName(T("Settings.ChapterKeepRules"));
+    chapterKeepRules_->setPlaceholderText(T("Settings.ChapterKeepExample"));
+    inner->addWidget(chapterKeepRules_);
+    inner->addWidget(captionLabel(T("Settings.ChapterKeepTip")));
 #endif
 
     bodyCol->addStretch(1);
@@ -344,10 +353,12 @@ DeckSettings SettingsDialog::result() const {
     out.preventDuplicateAdds = preventDuplicateAdds_->isChecked();
     out.relativePaths = relativePaths_->isChecked();
     out.unmuteOnStart = unmuteOnStart_->isChecked();
+    out.sceneResume = sceneResume_->isChecked();
     if (chapterMarkers_) out.chapterMarkersEnabled = chapterMarkers_->isChecked();
     if (offlineSkip_) out.chapterAutoSkip = offlineSkip_->isChecked();
     if (chapterPartialMatch_) out.chapterPartialMatch = chapterPartialMatch_->isChecked();
     if (chapterSkipWords_) out.chapterSkipWords = chapterSkipWords_->text();
+    if (chapterKeepRules_) out.chapterKeepRules = chapterKeepRules_->text();
     if (seekPreview_) {
         out.seekPreviewEnabled = seekPreview_->isChecked();
         out.seekPreviewWidth = seekPreviewWidth_->currentData().toInt();

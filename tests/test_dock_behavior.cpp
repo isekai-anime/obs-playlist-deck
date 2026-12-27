@@ -1,4 +1,7 @@
 #include "doctest/doctest.h"
+#include "ChapterTiming.hpp"
+#include "ChapterKeep.hpp"
+#include "SceneResume.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -752,4 +755,61 @@ TEST_CASE("the version is a fixed label and the update link elides on its own") 
     REQUIRE_FALSE(result.empty());
     CHECK(result.find("versionLabel_") == std::string::npos);
     CHECK(result.find("updateLink_->setText(") != std::string::npos);
+}
+
+// Start-only MKV chapter ranges must work without a slower probe or decoding.
+TEST_CASE("chapter timing fills absent ends and rejects unsafe ranges") {
+    using pld::resolveChapterEndMs;
+    using std::nullopt;
+    CHECK(resolveChapterEndMs(0, nullopt, 2000, 6000, 0).value_or(-1) == 2000);
+    CHECK(resolveChapterEndMs(2000, nullopt, 4000, 6000, 2000).value_or(-1) == 4000);
+    CHECK(resolveChapterEndMs(4000, nullopt, nullopt, 6000, 4000).value_or(-1) == 6000);
+    CHECK(resolveChapterEndMs(0, 1500, 2000, 6000, 0).value_or(-1) == 1500);
+    CHECK(resolveChapterEndMs(2000.125L, nullopt, 4000.25L, 6000, 1500).value_or(-1) == 4000.25L);
+    CHECK_FALSE(resolveChapterEndMs(2000, 1000, 4000, 6000, 0).has_value());
+    CHECK_FALSE(resolveChapterEndMs(2000, 5000, 4000, 6000, 0).has_value());
+    CHECK_FALSE(resolveChapterEndMs(4000, nullopt, 2000, 6000, 0).has_value());
+    CHECK_FALSE(resolveChapterEndMs(2000, nullopt, 2000, 6000, 0).has_value());
+    CHECK_FALSE(resolveChapterEndMs(2000, nullopt, 4000, 6000, 2500).has_value());
+    CHECK_FALSE(resolveChapterEndMs(6000, nullopt, nullopt, 6000, 0).has_value());
+    CHECK_FALSE(resolveChapterEndMs(4000, 6002, nullopt, 6000, 0).has_value());
+}
+
+TEST_CASE("scene resume only resumes a Deck-owned pause on the same file") {
+    using Action = pld::SceneResumeAction;
+    pld::SceneResume state;
+    CHECK(state.observe(true, 1, "a", true, true, false) == Action::None);
+    CHECK(state.observe(true, 1, "a", false, true, false) == Action::Pause);
+    CHECK(state.observe(true, 1, "a", false, false, true) == Action::None);
+    CHECK(state.observe(true, 1, "a", true, false, true) == Action::Resume);
+    CHECK(state.observe(true, 1, "a", true, true, false) == Action::None);
+    CHECK(state.observe(true, 1, "a", false, false, true) == Action::None);
+    CHECK(state.observe(true, 1, "a", true, false, true) == Action::None);
+    CHECK(state.observe(true, 1, "a", false, true, false) == Action::Pause);
+    state.cancelHold();
+    CHECK(state.observe(true, 1, "a", true, false, true) == Action::None);
+    CHECK(state.observe(true, 1, "a", false, true, false) == Action::Pause);
+    CHECK(state.observe(true, 1, "b", true, false, true) == Action::None);
+    CHECK(state.observe(true, 1, "b", false, true, false) == Action::Pause);
+    CHECK(state.observe(true, 2, "b", true, false, true) == Action::None);
+    CHECK(state.observe(true, 2, "b", false, true, false) == Action::Pause);
+    CHECK(state.observe(false, 2, "b", false, false, true) == Action::None);
+    CHECK(state.observe(true, 2, "b", true, false, true) == Action::None);
+    CHECK(state.observe(true, 2, "b", false, true, false) == Action::Pause);
+    CHECK(state.observe(true, 2, "b", true, false, false) == Action::None);
+}
+TEST_CASE("chapter keep rules preserve only selected OP and ED chapters") {
+    const auto rules = pld::parseChapterKeepRules("series|op; episode 12.mkv | ed ; other|op,ed; |op;bad|xyz;bad|op,");
+    REQUIRE(rules.size() == 3);
+    CHECK(pld::keepChapter(rules, "/series/episode 1.mkv", "op"));
+    CHECK_FALSE(pld::keepChapter(rules, "/series/episode 1.mkv", "ed"));
+    CHECK(pld::keepChapter(rules, "/series/episode 12.mkv", "ending"));
+    CHECK(pld::keepChapter(rules, "/other/episode.mkv", "opening"));
+    CHECK(pld::keepChapter(rules, "/other/episode.mkv", "op 2"));
+    CHECK(pld::keepChapter(rules, "/other/episode.mkv", "ed1"));
+    CHECK(pld::keepChapter(rules, "/other/episode.mkv", "エンディング"));
+    CHECK_FALSE(pld::keepChapter(rules, "/unmatched/file.mkv", "op"));
+    CHECK_FALSE(pld::keepChapter(rules, "/other/episode.mkv", "part a"));
+    CHECK_FALSE(pld::keepChapter(rules, "/other/episode.mkv", "operation"));
+    CHECK_FALSE(pld::keepChapter(pld::parseChapterKeepRules(""), "/series/episode.mkv", "op"));
 }

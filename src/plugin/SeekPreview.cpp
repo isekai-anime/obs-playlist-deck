@@ -9,6 +9,8 @@
 #include <windows.h>
 #endif
 #include "SeekPreview.hpp"
+#include "ChapterTiming.hpp"
+#include <limits>
 #include <QApplication>
 #include <QByteArray>
 #include <QCursor>
@@ -310,13 +312,19 @@ void SeekPreview::setChapterSkipWords(const QString& words, bool partial) {
     skipWords_.removeAll(QString());
     publishChapterMarkers();
 }
+void SeekPreview::setChapterKeepRules(const QString& rules) {
+    QString folded = rules.left(8192).toCaseFolded();
+    folded.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    keepRules_ = pld::parseChapterKeepRules(folded.toStdString());
+    publishChapterMarkers();
+}
 QString SeekPreview::chapterText(qint64 ms, bool range) const {
     if (!chapterEnabled_ || chapters_.isEmpty() || ms < 0) return {};
     const Target t = readTarget_();
     if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) return {};
     for (const auto& ch : chapters_) {
-        const long double start = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
-        const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
+        const long double start = ch.startMs;
+        const long double end = ch.endMs;
         if (ms < start || ms >= end || ch.title.isEmpty()) continue;
         if (!range) return ch.title;
         return ch.title + QStringLiteral("\n") + timeText(static_cast<qint64>(start)) +
@@ -325,6 +333,12 @@ QString SeekPreview::chapterText(qint64 ms, bool range) const {
     return {};
 }
 bool SeekPreview::skipCandidate(const QString& title) const {
+    if (!keepRules_.empty()) {
+        QString path = chapterTarget_.path.toCaseFolded();
+        path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        if (pld::keepChapter(keepRules_, path.toStdString(), title.trimmed().toCaseFolded().toStdString()))
+            return false;
+    }
     for (const auto& word : skipWords_)
         if (partialMatch_ ? title.trimmed().contains(word, Qt::CaseInsensitive) : title.trimmed().compare(word, Qt::CaseInsensitive) == 0) return true;
     return false;
@@ -339,8 +353,8 @@ qint64 SeekPreview::takeAutoSkip(qint64 positionMs, bool permitted) {
     if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs || t.durationMs <= 0) return -1;
     for (int i = 0; i < chapters_.size(); ++i) {
         const auto& ch = chapters_.at(i);
-        const long double start = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
-        const long double end = static_cast<long double>(ch.end) * ch.num * 1000 / ch.den;
+        const long double start = ch.startMs;
+        const long double end = ch.endMs;
         if (positionMs < start || positionMs >= end || !skipCandidate(ch.title) || attemptedChapters_.contains(i)) continue;
         attemptedChapters_.append(i);
         qint64 target = static_cast<qint64>(std::ceil(end));
@@ -411,7 +425,6 @@ void SeekPreview::pollChapters() {
     const auto array = doc.object().value(QStringLiteral("chapters")).toArray();
     if (array.size() > 256) return;
     QList<Chapter> parsed;
-    long double previousEnd = 0;
     for (const auto& value : array) {
         const auto o = value.toObject();
         const auto base = o.value(QStringLiteral("time_base")).toString().split(QLatin1Char('/'));
@@ -419,14 +432,28 @@ void SeekPreview::pollChapters() {
         bool nOk = false, dOk = false;
         const int n = base[0].toInt(&nOk), d = base[1].toInt(&dOk);
         const qint64 start = o.value(QStringLiteral("start")).toInteger(-1);
-        const qint64 end = o.value(QStringLiteral("end")).toInteger(-1);
-        if (!nOk || !dOk || n <= 0 || d <= 0 || start < 0 || end <= start) return;
+        const auto endValue = o.value(QStringLiteral("end"));
+        const qint64 end = endValue.toInteger(-1);
+        if (!nOk || !dOk || n <= 0 || d <= 0 || start < 0) return;
+        // ffprobe with -nofind_stream_info reports a missing Matroska
+        // ChapterTimeEnd as AV_NOPTS_VALUE (INT64_MIN), not a valid timestamp.
+        const bool missingEnd = endValue.isUndefined() || endValue.isNull() ||
+            end == std::numeric_limits<qint64>::min();
+        if (!missingEnd && end <= start) return;
         const long double a = static_cast<long double>(start) * n * 1000 / d;
-        const long double b = static_cast<long double>(end) * n * 1000 / d;
-        if (a < previousEnd || a >= t.durationMs || b > static_cast<long double>(t.durationMs) + 1) return;
-        previousEnd = b;
+        const long double b = missingEnd ? -1 : static_cast<long double>(end) * n * 1000 / d;
         const QString title = o.value(QStringLiteral("tags")).toObject().value(QStringLiteral("title")).toString().left(256);
-        parsed.append(Chapter{start, end, n, d, title});
+        parsed.append(Chapter{a, b, title});
+    }
+    long double previousEnd = 0;
+    for (qsizetype i = 0; i < parsed.size(); ++i) {
+        auto& ch = parsed[i];
+        const auto end = pld::resolveChapterEndMs(
+            ch.startMs, ch.endMs < 0 ? std::nullopt : std::optional<long double>(ch.endMs),
+            i + 1 < parsed.size() ? std::optional<long double>(parsed.at(i + 1).startMs) : std::nullopt,
+            static_cast<long double>(t.durationMs), previousEnd);
+        if (!end) return;
+        ch.endMs = previousEnd = *end;
     }
     chapters_ = std::move(parsed);
     publishChapterMarkers();
@@ -437,7 +464,7 @@ void SeekPreview::publishChapterMarkers() {
     if (chapterEnabled_ && chapterTarget_.durationMs > 0) {
         for (const auto& ch : chapters_) {
             const bool candidate = skipCandidate(ch.title);
-            const long double a = static_cast<long double>(ch.start) * ch.num * 1000 / ch.den;
+            const long double a = ch.startMs;
             markers.append(qMakePair(qBound(0, static_cast<int>(std::llround(a * 1000 / chapterTarget_.durationMs)), 1000), candidate));
         }
     }

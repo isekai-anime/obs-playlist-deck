@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "ChapterKeep.hpp"
 #include <QObject>
 #include <QByteArray>
 #include <QPointer>
@@ -32,6 +33,7 @@ public:
     void configureChapters(bool enabled, ChapterMarkers markers = {});
     void clearChapters();
     void setChapterSkipWords(const QString& words, bool partial = false);
+    void setChapterKeepRules(const QString& rules);
     void configureAutoSkip(bool enabled);
     qint64 takeAutoSkip(qint64 positionMs, bool permitted);
 protected:
@@ -51,6 +53,7 @@ private:
     ValueAt valueAt_;
     QString chapterText(qint64 ms, bool range) const;
     QStringList skipWords_;
+    std::vector<pld::ChapterKeepRule> keepRules_;
     bool partialMatch_ = false;
     bool autoSkipEnabled_ = false;
     QElapsedTimer skipCooldown_;
@@ -60,7 +63,7 @@ private:
     void updateChapters();
     void pollChapters();
     ChapterMarkers chapterMarkers_;
-    struct Chapter { qint64 start, end; int num, den; QString title; };
+    struct Chapter { long double startMs, endMs; QString title; };
     QList<Chapter> chapters_;
     QTimer chapterPoll_;
     std::unique_ptr<Decode> chapterDecode_;

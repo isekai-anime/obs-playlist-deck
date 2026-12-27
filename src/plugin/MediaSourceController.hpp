@@ -83,6 +83,7 @@ public:
     // source's own "deactivate" signal does not answer that question, because a
     // source sitting in the studio-mode preview still counts as active.
     bool isInProgram() const;
+    bool supportsSceneResume() const;
 
     void setOnMediaEnded(std::function<void()> cb) { onEnded_ = std::move(cb); }
     // Fires once the source has actually opened a file and started playing it.

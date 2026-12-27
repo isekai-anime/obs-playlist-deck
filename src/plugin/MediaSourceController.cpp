@@ -334,6 +334,17 @@ bool MediaSourceController::seekMs(long long ms) {
     return true;
 }
 
+bool MediaSourceController::supportsSceneResume() const {
+    if (!source_ || kind_ != pld::SourceKind::Ffmpeg) return false;
+    obs_data_t* settings = obs_source_get_settings(source_);
+    if (!settings) return false;
+    const bool compatible = obs_data_get_bool(settings, "is_local_file") &&
+        !obs_data_get_bool(settings, "restart_on_activate") &&
+        !obs_data_get_bool(settings, "close_when_inactive");
+    obs_data_release(settings);
+    return compatible;
+}
+
 bool MediaSourceController::isInProgram() const {
     if (!source_) return false;
     // obs_frontend_get_current_scene() is the scene on air, in studio mode as

@@ -59,10 +59,12 @@ private:
     QCheckBox* preventDuplicateAdds_ = nullptr;
     QCheckBox* relativePaths_ = nullptr;
     QCheckBox* unmuteOnStart_ = nullptr;
+    QCheckBox* sceneResume_ = nullptr;
     QCheckBox* chapterMarkers_ = nullptr;
     QCheckBox* offlineSkip_ = nullptr;
     QCheckBox* chapterPartialMatch_ = nullptr;
     QLineEdit* chapterSkipWords_ = nullptr;
+    QLineEdit* chapterKeepRules_ = nullptr;
     QCheckBox* seekPreview_ = nullptr;
     QComboBox* seekPreviewWidth_ = nullptr;
     QComboBox* seekPreviewDelay_ = nullptr;

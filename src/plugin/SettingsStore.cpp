@@ -74,6 +74,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.preventDuplicateAdds = o.value("preventDuplicateAdds").toBool(true);
     out.relativePaths = o.value("relativePaths").toBool(false);
     out.unmuteOnStart = o.value("unmuteOnStart").toBool(false);
+    out.sceneResume = o.value("sceneResume").toBool(false);
     out.panicScene = o.value("panicScene").toString();
     out.autoSwitchEnabled = o.value("autoSwitchEnabled").toBool(false);
     out.autoSwitchScene = o.value("autoSwitchScene").toString();
@@ -88,6 +89,7 @@ DeckSettings SettingsStore::loadSettings() const {
     out.chapterAutoSkip = o.value("chapterAutoSkip").toBool(false);
     out.chapterPartialMatch = o.value("chapterPartialMatch").toBool(false);
     out.chapterSkipWords = o.value("chapterSkipWords").toString(out.chapterSkipWords).left(1024);
+    out.chapterKeepRules = o.value("chapterKeepRules").toString().left(8192);
     out.seekPreviewEnabled = o.value("seekPreviewEnabled").toBool(false);
     const int previewWidth = o.value("seekPreviewWidth").toInt(320);
     out.seekPreviewWidth = (previewWidth == 240 || previewWidth == 400) ? previewWidth : 320;
@@ -110,6 +112,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["preventDuplicateAdds"] = settings.preventDuplicateAdds;
     o["relativePaths"] = settings.relativePaths;
     o["unmuteOnStart"] = settings.unmuteOnStart;
+    o["sceneResume"] = settings.sceneResume;
     o["panicScene"] = settings.panicScene;
     o["autoSwitchEnabled"] = settings.autoSwitchEnabled;
     o["autoSwitchScene"] = settings.autoSwitchScene;
@@ -123,6 +126,7 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["chapterAutoSkip"] = settings.chapterAutoSkip;
     o["chapterPartialMatch"] = settings.chapterPartialMatch;
     o["chapterSkipWords"] = settings.chapterSkipWords.left(1024);
+    o["chapterKeepRules"] = settings.chapterKeepRules.left(8192);
     o["seekPreviewEnabled"] = settings.seekPreviewEnabled;
     o["seekPreviewWidth"] = settings.seekPreviewWidth;
     o["seekPreviewDelayMs"] = settings.seekPreviewDelayMs;
