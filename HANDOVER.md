@@ -393,3 +393,6 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3900'){throw 'Wron
 
 ## R100枠名位置統一候補（2026/12/27）
 本人右固定も枠名左寄せ修正指示、その他「多分大丈夫」は暫定運用許容、未確認をPASSにしない。R99成功正本から両モードタイトル間隔5論理pxに統一。branch r100-profile-alignment commit 3a6aa105165959027aa8dc6bb180230c0b4298cd、手動workflow .github/workflows/r100-profile-alignment-windows.yml。未ビルド、未実機。R99予備維持、本番未変更。次は手動ビルド、ZIP照合、予備更新、両モード枠名位置確認。
+
+## メインPC検証OBSシーン統合（2026/12/27）
+本人承認で C:\OBS_Main\config\obs-studio\basic\scenes\リアタイ.json の25 sources/5 scenesを C:\OBS_SubBackup\config\obs-studio\basic\scenes\アニメ.json の20 sources/9 scenesへ追加した別コレクション アニメ統合.json（1572697 bytes）を作成。重複4ソースは追加側に（メイン）を付与、UUID維持、scene itemsの名前参照を更新。45 sources/14 scenesおよびUUID/name参照検査成功。元ファイル・配信設定変更なし。本人画像 image(20261227-112739).webp で検証OBSのアニメ統合/通常シーン/メディア（メイン）の映像と音声メーター表示、配信停止を確認。全シーン個別動作未確認。R99維持、次はDeckのメディア（メイン）選択・動画再生・下段表示と中央フォーカス等の残確認。R100ビルドは残確認後。
