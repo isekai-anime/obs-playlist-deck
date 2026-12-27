@@ -390,3 +390,6 @@ $ErrorActionPreference='Stop'; if($env:COMPUTERNAME -ne 'RYZEN3900'){throw 'Wron
 
 ## R99配信状態位置・余白修正成功（2026/12/27）
 本人画像 image(20261227-111847).webp で右固定表示、【TV】完全表示、スライダー配置を確認。前節の隣接表示と合わせ位置調整1/1成功、既存固定母数5/10（50%）。R99を当該修正の成功正本とする。幅変更・長い枠名・実配信状態・他の未確認機能は個別PASSにしない。全体正式配布版昇格なし。本番未変更。次対象は本人指定に従う。
+
+## R100枠名位置統一候補（2026/12/27）
+本人右固定も枠名左寄せ修正指示、その他「多分大丈夫」は暫定運用許容、未確認をPASSにしない。R99成功正本から両モードタイトル間隔5論理pxに統一。branch r100-profile-alignment commit 3a6aa105165959027aa8dc6bb180230c0b4298cd、手動workflow .github/workflows/r100-profile-alignment-windows.yml。未ビルド、未実機。R99予備維持、本番未変更。次は手動ビルド、ZIP照合、予備更新、両モード枠名位置確認。
