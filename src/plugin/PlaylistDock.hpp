@@ -209,6 +209,8 @@ private:
     void buildUi();
     void refreshStreamStatus(bool tick = false);
     void applyStreamStatusPlacement();
+    bool syncIndependentFloatingWindow();
+    bool floatingDeckMinimized() const;
     void rebuildList();
     void applyFilter();
     void moveSearch(int direction);
@@ -382,6 +384,9 @@ private:
     int lastTransportState_ = -1; // 1 playing, 0 not, -1 unknown: skip identical repaints
     QPushButton* undoBtn_ = nullptr;
     QPointer<QWidget> floatingTitleBar_;
+    QPointer<QPushButton> floatingMinimizeButton_;
+    bool floatingWindowSyncing_ = false;
+    bool floatingWindowSyncPending_ = false;
     QPointer<QLabel> streamProfile_;
     QPointer<QWidget> streamStatusSpacer_;
     QPointer<QLabel> streamDot_;
