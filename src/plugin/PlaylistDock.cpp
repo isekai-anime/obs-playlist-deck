@@ -856,7 +856,7 @@ public:
         if (selected) ink = hostLight ? QColor("#202020")
                             : (pal.color(QPalette::Base).lightness() < 128
                                 ? QColor(Qt::white) : pal.color(QPalette::Text));
-        if (current) ink = playbackInk(pal);
+        if (current) ink = hostLight ? QColor("#005BE6") : playbackInk(pal);
         if (missing) ink = pld::style::warning(pal);
         // Use the same live OBS palette as the floating title bar. The
         // delegate option palette can differ from the host theme.
