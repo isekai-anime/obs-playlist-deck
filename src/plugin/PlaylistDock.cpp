@@ -215,8 +215,8 @@ bool lightPlaybackTheme() {
     return floatingTitleBackground(QApplication::palette()).lightness() >= 128;
 }
 
-QColor playbackInk(const QPalette& pal) {
-    return lightPlaybackTheme() ? QColor("#24558C") : pld::style::accent(pal);
+QColor playbackInk() {
+    return lightPlaybackTheme() ? QColor("#005BE6") : QColor("#78B8FF");
 }
 
 // A one-pixel inner edge: preserve the rectangular snap geometry and hit area.
@@ -700,6 +700,16 @@ private:
 
 // Only the now-playing filename scrolls; no timer runs for a short title,
 // a paused/stopped source, or an invisible widget.
+// A shared line height and baseline keep the state glyph and scrolling
+// filename aligned, including when the playback title uses a larger font.
+int nowPlayingLineHeight(const QFontMetrics& metrics) {
+    return qMax(11, qMax(metrics.lineSpacing(), metrics.height() + 2));
+}
+
+int nowPlayingBaseline(const QRect& rect, const QFontMetrics& metrics) {
+    return rect.top() + (rect.height() - metrics.height()) / 2 + metrics.ascent();
+}
+
 // Small filled playback glyph, painted only when its state changes.
 class NowPlayingStateLabel final : public QLabel {
 public:
@@ -711,7 +721,7 @@ public:
     }
     QSize sizeHint() const override {
         const QSize hint = QLabel::sizeHint();
-        return QSize(hint.width() + (text().isEmpty() ? 0 : 16), fontMetrics().lineSpacing());
+        return QSize(hint.width() + (text().isEmpty() ? 0 : 16), nowPlayingLineHeight(fontMetrics()));
     }
     QSize minimumSizeHint() const override { return sizeHint(); }
 protected:
@@ -720,10 +730,16 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRect r = contentsRect();
-        const qreal y = r.center().y() - 5.0;
+        const QFontMetrics metrics = fontMetrics();
+        const int baseline = nowPlayingBaseline(r, metrics);
+        const QRect ink = metrics.tightBoundingRect(text());
+        const qreal centreY = ink.isEmpty() ? QRectF(r).center().y()
+            : baseline + QRectF(ink).center().y();
+        const qreal y = qBound(qreal(r.top()), centreY - 5.5,
+                                qMax(qreal(r.top()), qreal(r.bottom() + 1) - 11.0));
         const qreal x = r.left() + 1.0;
         p.setPen(Qt::NoPen);
-        p.setBrush(playbackInk(palette()));
+        p.setBrush(playbackInk());
         if (state_ == 1) {
             QPolygonF triangle;
             triangle << QPointF(x, y) << QPointF(x + 10, y + 5.5)
@@ -734,8 +750,8 @@ protected:
             p.drawRect(QRectF(x + 7, y, 3, 11));
         }
         p.setFont(font());
-        p.setPen(playbackInk(palette()));
-        p.drawText(r.adjusted(16, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
+        p.setPen(playbackInk());
+        p.drawText(r.left() + 16, baseline, text());
     }
 private:
     int state_ = 0;
@@ -749,7 +765,7 @@ public:
         timer_.setSingleShot(true);
         connect(&timer_, &QTimer::timeout, this, [this]() { advance(); });
     }
-    QSize sizeHint() const override { return QSize(0, fontMetrics().lineSpacing()); }
+    QSize sizeHint() const override { return QSize(0, nowPlayingLineHeight(fontMetrics())); }
     QSize minimumSizeHint() const override { return sizeHint(); }
     void setDisplay(const QString& filename, const QString& path, bool playing) {
         const bool changed = text() != filename || toolTip() != path;
@@ -770,10 +786,10 @@ protected:
         QPainter p(this);
         p.setClipRect(contentsRect());
         p.setFont(font());
-        p.setPen(playbackInk(palette()));
+        p.setPen(playbackInk());
         const QRect r = contentsRect();
         const QFontMetrics metrics = fontMetrics();
-        const int baseline = r.top() + (r.height() - metrics.height()) / 2 + metrics.ascent();
+        const int baseline = nowPlayingBaseline(r, metrics);
         const int width = metrics.horizontalAdvance(text());
         p.drawText(r.left() - offset_, baseline, text());
         if (width > r.width())
@@ -856,7 +872,7 @@ public:
         if (selected) ink = hostLight ? QColor("#202020")
                             : (pal.color(QPalette::Base).lightness() < 128
                                 ? QColor(Qt::white) : pal.color(QPalette::Text));
-        if (current) ink = hostLight ? QColor("#005BE6") : playbackInk(pal);
+        if (current) ink = playbackInk();
         if (missing) ink = pld::style::warning(pal);
         // Use the same live OBS palette as the floating title bar. The
         // delegate option palette can differ from the host theme.
@@ -867,42 +883,57 @@ public:
 
         // All three columns use the confirmed playlist typeface.
         // Reserve column widths, not artificial spacing between glyphs.
-        QFont digits = font_;
-        digits.setWeight(current ? QFont::Medium : QFont::Normal);
-        digits.setLetterSpacing(QFont::PercentageSpacing, 100);
+        QFont normal = font_;
+        normal.setWeight(QFont::Normal);
+        normal.setLetterSpacing(QFont::PercentageSpacing, 100);
+        QFont emphasis = normal;
+        emphasis.setWeight(QFont::DemiBold);
+        const QFont& digits = current ? emphasis : normal;
         painter->setFont(digits);
-        // QFont resolves fractional logical pixel sizes to integer pixels.
-        // Compensate only that measured rounding, keeping the stored font and row height.
-        const QFontInfo resolved(painter->font());
+        // Preserve the existing fractional-size correction. Reserve columns
+        // in the unscaled row coordinates using BOTH weights, not the active
+        // weight, so switching playback cannot move the neighbouring columns.
         const qreal requestedPx = digits.pointSizeF() * painter->device()->logicalDpiY() / 72.0;
-        const int resolvedPx = resolved.pixelSize();
-        const qreal scale = requestedPx > 0.0 && resolvedPx > 0
-            && qAbs(requestedPx - resolvedPx) <= 0.5 ? requestedPx / resolvedPx : 1.0;
+        const auto opticalScale = [requestedPx](const QFont& font) {
+            const int resolvedPx = QFontInfo(font).pixelSize();
+            return requestedPx > 0.0 && resolvedPx > 0
+                && qAbs(requestedPx - resolvedPx) <= 0.5 ? requestedPx / resolvedPx : 1.0;
+        };
+        const qreal scale = opticalScale(painter->font());
         painter->setClipRect(rowRect, Qt::IntersectClip);
         painter->translate(rowRect.topLeft());
         painter->scale(scale, scale);
         const QRectF r(0, 0, rowRect.width() / scale, rowRect.height() / scale);
-        const QFontMetrics fm(digits);
-        int digitWidth = 0;
+        const QFontMetrics normalMetrics(normal);
+        const QFontMetrics emphasisMetrics(emphasis);
+        const QFontMetrics& fm = current ? emphasisMetrics : normalMetrics;
+        const qreal normalScale = opticalScale(normal);
+        const qreal emphasisScale = opticalScale(emphasis);
+        const auto columnAdvance = [&](const QString& text) {
+            return qMax(normalMetrics.horizontalAdvance(text) * normalScale,
+                        emphasisMetrics.horizontalAdvance(text) * emphasisScale);
+        };
+        qreal digitWidth = 0;
         for (QChar ch : QStringLiteral("0123456789"))
-            digitWidth = std::max(digitWidth, fm.horizontalAdvance(ch));
+            digitWidth = qMax(digitWidth, columnAdvance(QString(ch)));
         const int places = std::max(3, static_cast<int>(QString::number(index.model()->rowCount(index.parent())).size()));
         const QString num = QStringLiteral("%1.").arg(number, places, 10, QLatin1Char('0'));
-        const int numW = places * digitWidth + fm.horizontalAdvance(QLatin1Char('.')) + 1;
-        const QRectF numRect(r.left() + 1, r.top(), numW, r.height());
+        const qreal numW = (places * digitWidth + columnAdvance(QStringLiteral(".")) + 1) / scale;
+        const QRectF numRect(r.left() + 1 / scale, r.top(), numW, r.height());
         painter->setPen(lightNormal ? QColor("#4a4a4a") : ink);
         painter->drawText(numRect, Qt::AlignRight | Qt::AlignVCenter, num);
 
         // Reserve the same duration column even while the duration is unknown.
-        const int durW = std::max(6 * digitWidth + 2 * fm.horizontalAdvance(QLatin1Char(':')), fm.horizontalAdvance(duration)) + 3;
+        const qreal durW = (qMax(6 * digitWidth + 2 * columnAdvance(QStringLiteral(":")),
+                                 columnAdvance(duration)) + 3) / scale;
         const QRectF durRect(r.right() - durW, r.top(), durW, r.height());
         painter->setPen(lightNormal ? QColor("#3a3a3a") : ink);
         painter->drawText(durRect, Qt::AlignRight | Qt::AlignVCenter, duration);
         painter->setPen(lightNormal ? QColor("#202020") : ink);
 
         // Title: preserve the beginning, never hide the middle.
-        const qreal titleLeft = numRect.right() + 4;
-        const QRectF titleRect(titleLeft, r.top(), qMax(qreal(0), durRect.left() - titleLeft - 3), r.height());
+        const qreal titleLeft = numRect.right() + 4 / scale;
+        const QRectF titleRect(titleLeft, r.top(), qMax(qreal(0), durRect.left() - titleLeft - 3 / scale), r.height());
         const QString title = index.data(Qt::DisplayRole).toString();
         const QString shown = fm.elidedText(title, Qt::ElideRight, static_cast<int>(titleRect.width()));
         if (search_.isEmpty() || !title.contains(search_, Qt::CaseInsensitive)) {
@@ -1247,7 +1278,7 @@ void PlaylistDock::refreshStreamStatus(bool tick) {
         const bool dark = floatingTitleBackground(QApplication::palette()).lightness() < 128;
         const QString color = state == 3 ? (dark ? QStringLiteral("#ef4444") : QStringLiteral("#b42318")) :
                               state == 2 ? (dark ? QStringLiteral("#eab308") : QStringLiteral("#805600")) :
-                              state == 1 ? (dark ? QStringLiteral("#48d77b") : QStringLiteral("#007A30")) :
+                              state == 1 ? (dark ? QStringLiteral("#49E781") : QStringLiteral("#009B3A")) :
                                            (dark ? QStringLiteral("#b0b0b0") : QStringLiteral("#555555"));
         const QString style = QStringLiteral("QLabel { color:%1; font-size:14px; font-weight:600; background:transparent; }").arg(color);
         streamLabel_->setStyleSheet(style);
@@ -1877,6 +1908,10 @@ void PlaylistDock::buildUi() {
     nowTitle_ = nowTitle;
     QFont titleFont = nowTitle_->font();
     titleFont.setBold(true);
+    if (titleFont.pointSizeF() > 0)
+        titleFont.setPointSizeF(titleFont.pointSizeF() + 1.0);
+    else if (titleFont.pixelSize() > 0)
+        titleFont.setPixelSize(titleFont.pixelSize() + 1);
     nowTitle_->setFont(titleFont);
     nowTitle_->setAccessibleName(T("Card.NowPlaying"));
     nowState_ = new NowPlayingStateLabel();
@@ -2528,7 +2563,7 @@ void PlaylistDock::updateNowPlayingTitle() {
     const QString prefix = state.isEmpty() ? QString() : state + QStringLiteral(": ");
     if (nowState_->text() != prefix) nowState_->setText(prefix);
     static_cast<NowPlayingStateLabel*>(nowState_)->setPlayingState(playing ? 1 : paused ? 2 : 0);
-    // Keep the original font and band geometry; change only the light theme colors.
+    // Keep the existing band colors and geometry independent of playback text.
     const QString bandColor = lightPlaybackTheme()
         ? QStringLiteral("#DCE3E8") : QStringLiteral("#363C46");
     const QString bandStyle = (playing || paused)
