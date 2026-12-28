@@ -866,7 +866,7 @@ TEST_CASE("R100 title alignment uses one gap and playing band follows the theme"
     CHECK(bodyOf(dock, "void PlaylistDock::themeChanged()").find("updateNowPlayingTitle();") != std::string::npos);
 }
 
-TEST_CASE("R101 light playback ink is shared only by current playback labels and row") {
+TEST_CASE("R104 light current row is vivid blue independently of selection; playback labels unchanged") {
     const auto dock = readSource("src/plugin/PlaylistDock.cpp");
     const auto theme = bodyOf(dock, "bool lightPlaybackTheme()");
     CHECK(theme.find("floatingTitleBackground(QApplication::palette()).lightness() >= 128") != std::string::npos);
@@ -878,7 +878,9 @@ TEST_CASE("R101 light playback ink is shared only by current playback labels and
     const auto title = bodyOf(dock, "class NowPlayingLabel");
     CHECK(title.find("p.setPen(playbackInk(palette()))") != std::string::npos);
     const auto row = bodyOf(dock, "class ItemDelegate");
-    CHECK(row.find("if (current) ink = playbackInk(pal);") != std::string::npos);
+    CHECK(row.find("if (current) ink = hostLight ? QColor(\"#005BE6\") : playbackInk(pal);") != std::string::npos);
+    CHECK(row.find("if (selected)\n            painter->fillRect(opt.rect, QColor(0, 0, 0, 45));") != std::string::npos);
+    CHECK(row.find("digits.setWeight(current ? QFont::Medium : QFont::Normal);") != std::string::npos);
     CHECK(row.find("if (missing) ink = pld::style::warning(pal);") != std::string::npos);
     CHECK(row.find("range.format.setForeground(pld::style::accent(pal))") != std::string::npos);
     const auto band = bodyOf(dock, "void PlaylistDock::updateNowPlayingTitle()");
