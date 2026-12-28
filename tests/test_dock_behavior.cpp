@@ -866,21 +866,48 @@ TEST_CASE("R100 title alignment uses one gap and playing band follows the theme"
     CHECK(bodyOf(dock, "void PlaylistDock::themeChanged()").find("updateNowPlayingTitle();") != std::string::npos);
 }
 
-TEST_CASE("R104 light current row is vivid blue independently of selection; playback labels unchanged") {
+TEST_CASE("R104 current row and playback band share vivid theme-aware ink and stable geometry") {
     const auto dock = readSource("src/plugin/PlaylistDock.cpp");
     const auto theme = bodyOf(dock, "bool lightPlaybackTheme()");
     CHECK(theme.find("floatingTitleBackground(QApplication::palette()).lightness() >= 128") != std::string::npos);
-    const auto ink = bodyOf(dock, "QColor playbackInk(const QPalette& pal)");
-    CHECK(ink.find("lightPlaybackTheme() ? QColor(\"#24558C\") : pld::style::accent(pal)") != std::string::npos);
+    const auto ink = bodyOf(dock, "QColor playbackInk()");
+    CHECK(ink.find("lightPlaybackTheme() ? QColor(\"#005BE6\") : QColor(\"#78B8FF\")") != std::string::npos);
     const auto state = bodyOf(dock, "class NowPlayingStateLabel");
-    CHECK(state.find("p.setBrush(playbackInk(palette()))") != std::string::npos);
-    CHECK(state.find("p.setPen(playbackInk(palette()))") != std::string::npos);
+    CHECK(state.find("p.setBrush(playbackInk())") != std::string::npos);
+    CHECK(state.find("p.setPen(playbackInk())") != std::string::npos);
     const auto title = bodyOf(dock, "class NowPlayingLabel");
-    CHECK(title.find("p.setPen(playbackInk(palette()))") != std::string::npos);
+    CHECK(title.find("p.setPen(playbackInk())") != std::string::npos);
     const auto row = bodyOf(dock, "class ItemDelegate");
-    CHECK(row.find("if (current) ink = hostLight ? QColor(\"#005BE6\") : playbackInk(pal);") != std::string::npos);
+    CHECK(row.find("if (current) ink = playbackInk();") != std::string::npos);
     CHECK(row.find("if (selected)\n            painter->fillRect(opt.rect, QColor(0, 0, 0, 45));") != std::string::npos);
-    CHECK(row.find("digits.setWeight(current ? QFont::Medium : QFont::Normal);") != std::string::npos);
+    CHECK(row.find("normal.setWeight(QFont::Normal);") != std::string::npos);
+    CHECK(row.find("emphasis.setWeight(QFont::DemiBold);") != std::string::npos);
+    CHECK(row.find("const QFont& digits = current ? emphasis : normal;") != std::string::npos);
+    CHECK(row.find("qMax(normalMetrics.horizontalAdvance(text) * normalScale,") != std::string::npos);
+    CHECK(row.find("emphasisMetrics.horizontalAdvance(text) * emphasisScale)") != std::string::npos);
+    CHECK(row.find("const qreal numW = (places * digitWidth + columnAdvance(QStringLiteral(\".\")) + 1) / scale;") != std::string::npos);
+    CHECK(row.find("columnAdvance(duration)) + 3) / scale") != std::string::npos);
+    CHECK(row.find("numRect.right() + 4 / scale") != std::string::npos);
+    CHECK(row.find("std::max(22, QFontMetrics(rowFont).height() + 3)") != std::string::npos);
+    CHECK(state.find("nowPlayingLineHeight(fontMetrics())") != std::string::npos);
+    CHECK(title.find("nowPlayingLineHeight(fontMetrics())") != std::string::npos);
+    CHECK(state.find("nowPlayingBaseline(r, metrics)") != std::string::npos);
+    CHECK(title.find("nowPlayingBaseline(r, metrics)") != std::string::npos);
+    CHECK(state.find("metrics.tightBoundingRect(text())") != std::string::npos);
+    CHECK(state.find("p.drawText(r.left() + 16, baseline, text())") != std::string::npos);
+    const auto line = bodyOf(dock, "int nowPlayingLineHeight(");
+    CHECK(line.find("qMax(11, qMax(metrics.lineSpacing(), metrics.height() + 2))") != std::string::npos);
+    const auto ui = bodyOf(dock, "void PlaylistDock::buildUi()");
+    CHECK(ui.find("titleFont.setPointSizeF(titleFont.pointSizeF() + 1.0)") != std::string::npos);
+    CHECK(ui.find("titleFont.setPixelSize(titleFont.pixelSize() + 1)") != std::string::npos);
+    CHECK(ui.find("nowTitle_->setFont(titleFont)") != std::string::npos);
+    CHECK(ui.find("nowState_->setFont(titleFont)") != std::string::npos);
+    CHECK(ui.find("titleRow->setContentsMargins(2, 0, 2, 0)") != std::string::npos);
+    CHECK(ui.find("cardCol->setContentsMargins(4, 2, 4, 1)") != std::string::npos);
+    CHECK(ui.find("cardCol->addSpacing(2)") != std::string::npos);
+    CHECK(ui.find("new LeftShiftHBoxLayout(6)") != std::string::npos);
+    CHECK(ui.find("volume_->setFixedHeight(24)") != std::string::npos);
+    CHECK(ui.find("opsRow->setContentsMargins(1, 0, 7, 0)") != std::string::npos);
     CHECK(row.find("if (missing) ink = pld::style::warning(pal);") != std::string::npos);
     CHECK(row.find("range.format.setForeground(pld::style::accent(pal))") != std::string::npos);
     const auto band = bodyOf(dock, "void PlaylistDock::updateNowPlayingTitle()");
@@ -922,7 +949,7 @@ TEST_CASE("floating caption controls are centred and opacity is in the playlist 
     CHECK(dock.find("QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap)") != std::string::npos);
     CHECK(dock.find("metrics.tightBoundingRect(reference_->text())") != std::string::npos);
     const auto status = bodyOf(dock, "void PlaylistDock::refreshStreamStatus(bool tick)");
-    CHECK(status.find("state == 1 ? (dark ? QStringLiteral(\"#48d77b\") : QStringLiteral(\"#007A30\"))") != std::string::npos);
+    CHECK(status.find("state == 1 ? (dark ? QStringLiteral(\"#49E781\") : QStringLiteral(\"#009B3A\"))") != std::string::npos);
     CHECK(status.find("state == 3 ? (dark ? QStringLiteral(\"#ef4444\") : QStringLiteral(\"#b42318\"))") != std::string::npos);
     CHECK(status.find("state == 2 ? (dark ? QStringLiteral(\"#eab308\") : QStringLiteral(\"#805600\"))") != std::string::npos);
     CHECK(menu.find("menu.addAction(T(\"Settings.PlaylistOpacity\"))") != std::string::npos);
