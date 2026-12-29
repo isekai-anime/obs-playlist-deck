@@ -5,6 +5,7 @@
 #include "Format.hpp"
 #include "Heal.hpp"
 #include "MediaPath.hpp"
+#include "WorkGroups.hpp"
 #include "PlaylistIO.hpp"
 #include "PlaylistModel.hpp"
 #include "PlaylistView.hpp"
@@ -3673,6 +3674,25 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     const char* sortKeys[] = {"Menu.SortReverse", "Menu.SortFilename", "Menu.SortRandom", "Menu.SortDuration", "Menu.SortFolder", "Menu.SortModified", "Menu.SortTitle"};
     for (int i = 0; i < 7; ++i)
         connect(sortMenu->addAction(T(sortKeys[i])), &QAction::triggered, this, [sortItems, i]() { sortItems(i); });
+    // Work shuffle is an explicit selected-range edit, not a playback end mode.
+    // Reuse the original row-identity reorder path (Undo, playback cursor, and
+    // selection) instead of sorting by title or rebuilding the playback engine.
+    auto* workShuffle = sortMenu->addAction(T("Menu.SortRandomWorks"));
+    workShuffle->setEnabled(selectedRows().size() >= 2);
+    connect(workShuffle, &QAction::triggered, this, [this, applyOrder]() {
+        const auto rows = selectedRows();
+        if (rows.size() < 2) return;
+        const auto order = pld::shuffledSelectedWorks(
+            pld::classifyWorkRows(playlist_.items()), rows, rng_);
+        bool changed = false;
+        for (size_t row = 0; row < order.size(); ++row)
+            if (order[row] != static_cast<int>(row)) { changed = true; break; }
+        if (!changed) {
+            setStatus(T("Status.NoWorkShuffle"), StatusKind::Info);
+            return;
+        }
+        applyOrder(order);
+    });
     menu.addMenu(selectMenu);
     menu.addSeparator();
     // Reuse the same clipboard handlers as the playlist keyboard shortcuts.
