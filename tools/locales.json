@@ -2256,6 +2256,18 @@
       "ja-JP": "すべてのファイルが所定の場所にあります。",
       "ko-KR": "모든 파일이 제자리에 있습니다."
     },
+    "Status.NoWorkShuffle": {
+      "en-US": "No complete work groups to shuffle in this selection.",
+      "it-IT": "Nessun gruppo completo da mescolare nella selezione.",
+      "es-ES": "No hay grupos completos de obras que mezclar en la selección.",
+      "fr-FR": "Aucun groupe complet à mélanger dans cette sélection.",
+      "de-DE": "Keine vollständigen Seriengruppen zum Mischen in der Auswahl.",
+      "pt-BR": "Nenhum grupo completo de obras para embaralhar na seleção.",
+      "ru-RU": "В выбранном диапазоне нет полных групп произведений для перемешивания.",
+      "zh-CN": "所选范围内没有可随机排列的完整作品组。",
+      "ja-JP": "選択範囲にシャッフルできる完全な作品グループがありません。",
+      "ko-KR": "선택 범위에 섞을 수 있는 완전한 작품 그룹이 없습니다."
+    },
     "Btn.RestoreBackup": {
       "en-US": "Restore a backup…",
       "it-IT": "Ripristina un backup…",
@@ -2891,6 +2903,18 @@
       "zh-CN": "Random",
       "ja-JP": "ランダム順",
       "ko-KR": "Random"
+    },
+    "Menu.SortRandomWorks": {
+      "en-US": "Shuffle selected works",
+      "it-IT": "Mescola opere selezionate",
+      "es-ES": "Mezclar obras seleccionadas",
+      "fr-FR": "Mélanger les œuvres sélectionnées",
+      "de-DE": "Ausgewählte Serien mischen",
+      "pt-BR": "Embaralhar obras selecionadas",
+      "ru-RU": "Перемешать выбранные произведения",
+      "zh-CN": "随机排列选中作品",
+      "ja-JP": "選択範囲を作品単位でシャッフル",
+      "ko-KR": "선택한 작품 단위로 섞기"
     },
     "Menu.SortDuration": {
       "en-US": "Duration",
