@@ -3515,8 +3515,7 @@ void PlaylistDock::populateWorkMenu(QMenu& menu, int row) {
             const int i = order[n];
             lines << QStringLiteral("%1. %2%3").arg(n + 1).arg(i == playlist_.currentIndex() ? QStringLiteral("\u25B6 ") : QString(), QString::fromStdString(playlist_.items()[i].title));
         }
-        list->setPlainText(lines.join(QLatin1Char('
-')));
+        list->setPlainText(lines.join(QLatin1Char('\n')));
         box->addWidget(list);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
