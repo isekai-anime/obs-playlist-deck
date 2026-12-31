@@ -340,7 +340,7 @@ TEST_CASE("a staged clip is triggered by scene changes, not by deactivate") {
     CHECK(dock.find("engine_.programLayoutChanged()") != std::string::npos);
     // Which needs a real answer to "is the bound source on air".
     CHECK(controller.find("obs_frontend_get_current_scene()") != std::string::npos);
-    CHECK(controller.find("obs_scene_find_source_recursive") != std::string::npos);
+    CHECK(controller.find("sceneHasVisibleSource(obs_scene_from_source(program), source_)") != std::string::npos);
     // deactivate stays connected, as the fallback for a source removed from
     // every scene.
     CHECK(controller.find("\"deactivate\"") != std::string::npos);
