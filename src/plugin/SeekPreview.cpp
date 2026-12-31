@@ -251,6 +251,8 @@ struct SeekPreview::Decode {
 
 SeekPreview::SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt valueAt)
     : QObject(slider), slider_(slider), readTarget_(std::move(readTarget)), valueAt_(std::move(valueAt)) {
+    rulePoll_.setInterval(50);
+    connect(&rulePoll_, &QTimer::timeout, this, &SeekPreview::pollRuleProbe);
     chapterPoll_.setInterval(50);
     connect(&chapterPoll_, &QTimer::timeout, this, &SeekPreview::pollChapters);
     debounce_.setSingleShot(true);
@@ -263,6 +265,9 @@ SeekPreview::SeekPreview(QSlider* slider, TargetReader readTarget, ValueAt value
     });
 }
 SeekPreview::~SeekPreview() {
+    rulePoll_.stop();
+    ruleDecode_.reset();
+    ruleResult_ = {};
     chapterPoll_.stop();
     chapterDecode_.reset();
     cancel();
@@ -370,6 +375,7 @@ qint64 SeekPreview::takeAutoSkip(qint64 positionMs, bool permitted) {
     return -1;
 }
 void SeekPreview::clearChapters() {
+    cancelLastOpenings();
     attemptedChapters_.clear();
     chapterPoll_.stop();
     chapterDecode_.reset();
@@ -383,7 +389,72 @@ void SeekPreview::clearChapters() {
     chapters_.clear();
     if (chapterMarkers_) chapterMarkers_({});
 }
+bool SeekPreview::inspectLastOpenings(const QList<QStringList>& groups, LastOpeningResult result) {
+    if (ruleResult_ || groups.isEmpty() || groups.size() > 128 || chapterDecode_ || !result) return false;
+    for (const auto& group : groups) if (group.isEmpty()) return false;
+    stopDecode();
+    ruleGroups_ = groups;
+    ruleResults_.clear();
+    ruleGroup_ = 0;
+    ruleCandidate_ = static_cast<int>(groups.front().size()) - 1;
+    ruleAttempts_ = 0;
+    rulePlaybackPath_ = readTarget_().path;
+    ruleResult_ = std::move(result);
+    rulePoll_.start();
+    return true;
+}
+void SeekPreview::finishRuleProbe(bool ok) {
+    rulePoll_.stop();
+    ruleDecode_.reset();
+    auto result = std::move(ruleResult_);
+    ruleResult_ = {};
+    const auto values = ruleResults_;
+    ruleGroups_.clear();
+    ruleResults_.clear();
+    if (result) result(ok, values);
+}
+void SeekPreview::cancelLastOpenings() { if (ruleResult_) finishRuleProbe(false); }
+void SeekPreview::startRuleProbe() {
+    if (!ruleResult_ || ruleDecode_) return;
+    if (ruleGroup_ >= ruleGroups_.size()) { finishRuleProbe(true); return; }
+    if (ruleCandidate_ < 0) {
+        ruleResults_.append(0);
+        ++ruleGroup_;
+        if (ruleGroup_ >= ruleGroups_.size()) { finishRuleProbe(true); return; }
+        ruleCandidate_ = static_cast<int>(ruleGroups_[ruleGroup_].size()) - 1;
+    }
+    if (++ruleAttempts_ > 128) { finishRuleProbe(false); return; }
+    ruleDecode_ = std::make_unique<Decode>();
+    if (!ruleDecode_->start(ruleGroups_[ruleGroup_][ruleCandidate_], 0, 0, 0, true)) finishRuleProbe(false);
+}
+void SeekPreview::pollRuleProbe() {
+    if (readTarget_().path != rulePlaybackPath_) { finishRuleProbe(false); return; }
+    if (!ruleDecode_) { startRuleProbe(); return; }
+    const auto outcome = ruleDecode_->poll();
+    if (outcome == Decode::Result::Pending) return;
+    const QByteArray bytes = outcome == Decode::Result::Ready ? ruleDecode_->bytes : QByteArray{};
+    ruleDecode_.reset();
+    QJsonParseError error{};
+    const auto doc = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject() ||
+        !doc.object().value(QStringLiteral("chapters")).isArray()) { finishRuleProbe(false); return; }
+    const auto chapters = doc.object().value(QStringLiteral("chapters")).toArray();
+    if (chapters.size() > 256) { finishRuleProbe(false); return; }
+    bool opening = false;
+    for (const auto& value : chapters) {
+        if (!value.isObject()) { finishRuleProbe(false); return; }
+        const auto title = value.toObject().value(QStringLiteral("tags")).toObject().value(QStringLiteral("title")).toString();
+        if (pld::chapterKeepType(title.trimmed().toCaseFolded().toStdString()) == pld::KeepOP) opening = true;
+    }
+    if (opening) {
+        ruleResults_.append(ruleCandidate_ + 1);
+        ++ruleGroup_;
+        if (ruleGroup_ >= ruleGroups_.size()) { finishRuleProbe(true); return; }
+        ruleCandidate_ = static_cast<int>(ruleGroups_[ruleGroup_].size()) - 1;
+    } else --ruleCandidate_;
+}
 void SeekPreview::updateChapters() {
+    if (ruleResult_) return;
     if ((!chapterEnabled_ && !autoSkipEnabled_) || !slider_ || (!slider_->isVisible() && !autoSkipEnabled_)) return;
     const Target t = readTarget_();
     if (t.path != chapterTarget_.path || t.durationMs != chapterTarget_.durationMs) {
@@ -555,7 +626,7 @@ void SeekPreview::startRequest() {
             request_ = wanted; requestedMs_ = wantedMs; activated_ = true; showFrame(entry.bytes); return;
         }
     } else frameCache_.clear();
-    if (chapterDecode_) return; // pollChapters resumes the latest request
+    if (chapterDecode_ || ruleResult_) return; // metadata takes priority
     if (lastLaunch_.isValid() && lastLaunch_.elapsed() < kMinLaunchIntervalMs) {
         debounce_.start(qMax(1, kMinLaunchIntervalMs - static_cast<int>(lastLaunch_.elapsed())));
         return;
