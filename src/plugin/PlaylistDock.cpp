@@ -2411,7 +2411,7 @@ void PlaylistDock::rebuildList() {
                 ? QStringLiteral("%1/%2").arg(playingEpisode).arg(episodes)
                 : T("Work.Episodes").arg(episodes);
             if (playing && playingEpisode == 0) count += QStringLiteral(" PV/CM");
-            groupLabels.insert(header, QStringLiteral("%1 %2  [%3]").arg(folded ? QStringLiteral("▸") : QStringLiteral("▾"), key, count));
+            groupLabels.insert(header, QStringLiteral("%1 %2  [%3]").arg(folded ? QStringLiteral("\u25B8") : QStringLiteral("\u25BE"), key, count));
             if (folded) for (int row : group.second) if (row != header) hidden.insert(row);
         }
     }
@@ -2434,14 +2434,14 @@ void PlaylistDock::rebuildList() {
         if (plannedPositions.contains(i)) display = QStringLiteral("[%1] ").arg(plannedPositions.value(i)) + display;
         if (engine_.isQueuedWork(i) && plan && i == plan->groups.at(plan->keyAt(i)).front())
             display = T("Work.NextLabel") + QStringLiteral(" ") + display;
-        if (settings_.workMarkPlayed && engine_.played(pi.path)) display = QStringLiteral("✓ ") + display;
+        if (settings_.workMarkPlayed && engine_.played(pi.path)) display = QStringLiteral("\u2713 ") + display;
         if (settings_.workColorsEnabled && plan && !plan->rows[i].key.empty()) {
             const QString key = QString::fromStdString(plan->rows[i].key);
             QColor color(settings_.workColors.value(key).toString());
             if (!color.isValid()) color = QColor::fromHsl(static_cast<int>(qHash(key, 0) % 360), 160, 120);
             row.workInk = color;
             row.ownColorWhenCurrent = settings_.workCurrentOwnColor;
-            if (row.current) display = QStringLiteral("▶ ") + display;
+            if (row.current) display = QStringLiteral("\u25B6 ") + display;
         }
         if (display != row.title) row.displayTitle = display;
         rows.append(row);
@@ -3513,7 +3513,7 @@ void PlaylistDock::populateWorkMenu(QMenu& menu, int row) {
         const auto order = engine_.workPlan().orderedRows();
         for (int n = 0; n < static_cast<int>(order.size()); ++n) {
             const int i = order[n];
-            lines << QStringLiteral("%1. %2%3").arg(n + 1).arg(i == playlist_.currentIndex() ? QStringLiteral("▶ ") : QString(), QString::fromStdString(playlist_.items()[i].title));
+            lines << QStringLiteral("%1. %2%3").arg(n + 1).arg(i == playlist_.currentIndex() ? QStringLiteral("\u25B6 ") : QString(), QString::fromStdString(playlist_.items()[i].title));
         }
         list->setPlainText(lines.join(QLatin1Char('
 ')));
