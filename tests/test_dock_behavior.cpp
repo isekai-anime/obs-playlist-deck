@@ -1000,3 +1000,20 @@ TEST_CASE("floating Deck independence is window-local and minimizing is not clos
     CHECK(bodyOf(dock, "void PlaylistDock::shutdown()").find("uiTimer_->stop()") != std::string::npos);
     CHECK(bodyOf(dock, "bool PlaylistDock::eventFilter(QObject* watched, QEvent* event)").find("QEvent::WinIdChange") != std::string::npos);
 }
+
+TEST_CASE("Program membership follows visibility through groups and nested scenes") {
+    const auto controller = readSource("src/plugin/MediaSourceController.cpp");
+    const auto traversal = bodyOf(controller, "bool sceneHasVisibleSource");
+    const auto program = bodyOf(controller, "bool MediaSourceController::isInProgram");
+    REQUIRE_FALSE(traversal.empty());
+    REQUIRE_FALSE(program.empty());
+    const auto visibility = traversal.find("if (!obs_sceneitem_visible(item)) return true;");
+    REQUIRE(visibility != std::string::npos);
+    CHECK(visibility < traversal.find("obs_sceneitem_get_source(item)"));
+    CHECK(traversal.find("child == state.target") != std::string::npos);
+    CHECK(traversal.find("obs_sceneitem_group_get_scene(item)") != std::string::npos);
+    CHECK(traversal.find("obs_scene_from_source(child)") != std::string::npos);
+    CHECK(traversal.find("sceneHasVisibleSource(nested, state.target)") != std::string::npos);
+    CHECK(program.find("sceneHasVisibleSource(obs_scene_from_source(program), source_)") != std::string::npos);
+    CHECK(program.find("obs_scene_find_source_recursive") == std::string::npos);
+}
