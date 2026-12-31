@@ -36,6 +36,11 @@ public:
     void setChapterKeepRules(const QString& rules);
     void configureAutoSkip(bool enabled);
     qint64 takeAutoSkip(qint64 positionMs, bool permitted);
+    // Explicit metadata-only request; reuse the existing one-child bounded job.
+    using LastOpeningResult = std::function<void(bool, const QList<int>&)>;
+    bool inspectLastOpenings(const QList<QStringList>& groups, LastOpeningResult result);
+    void cancelLastOpenings();
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 private:
@@ -53,6 +58,7 @@ private:
     ValueAt valueAt_;
     QString chapterText(qint64 ms, bool range) const;
     QStringList skipWords_;
+    QString rulePlaybackPath_;
     std::vector<pld::ChapterKeepRule> keepRules_;
     bool partialMatch_ = false;
     bool autoSkipEnabled_ = false;
@@ -66,6 +72,16 @@ private:
     struct Chapter { long double startMs, endMs; QString title; };
     QList<Chapter> chapters_;
     QTimer chapterPoll_;
+    QTimer rulePoll_;
+    std::unique_ptr<Decode> ruleDecode_;
+    QList<QStringList> ruleGroups_;
+    QList<int> ruleResults_;
+    LastOpeningResult ruleResult_;
+    int ruleGroup_ = 0, ruleCandidate_ = -1, ruleAttempts_ = 0;
+    void startRuleProbe();
+    void pollRuleProbe();
+    void finishRuleProbe(bool ok);
+
     std::unique_ptr<Decode> chapterDecode_;
     Target chapterTarget_;
     int chapterAttempts_ = 0;
