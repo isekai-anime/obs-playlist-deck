@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSaveFile>
 
@@ -91,6 +92,15 @@ DeckSettings SettingsStore::loadSettings() const {
     out.chapterPartialMatch = o.value("chapterPartialMatch").toBool(false);
     out.chapterSkipWords = o.value("chapterSkipWords").toString(out.chapterSkipWords).left(1024);
     out.chapterKeepRules = o.value("chapterKeepRules").toString().left(8192);
+    out.workShuffle = o.value("workShuffle").toBool(false);
+    out.workGrouped = o.value("workGrouped").toBool(false);
+    out.workColorsEnabled = o.value("workColorsEnabled").toBool(false);
+    out.workCurrentOwnColor = o.value("workCurrentOwnColor").toBool(true);
+    out.workShowOrder = o.value("workShowOrder").toBool(false);
+    out.workMarkPlayed = o.value("workMarkPlayed").toBool(false);
+    out.workOrders = o.value("workOrders").toObject();
+    for (const auto& value : o.value("foldedWorks").toArray()) if (value.isString()) out.foldedWorks.append(value.toString());
+    out.workColors = o.value("workColors").toObject();
     out.seekPreviewEnabled = o.value("seekPreviewEnabled").toBool(false);
     const int previewWidth = o.value("seekPreviewWidth").toInt(320);
     out.seekPreviewWidth = (previewWidth == 240 || previewWidth == 400) ? previewWidth : 320;
@@ -129,6 +139,15 @@ bool SettingsStore::saveSettings(const DeckSettings& settings) const {
     o["chapterPartialMatch"] = settings.chapterPartialMatch;
     o["chapterSkipWords"] = settings.chapterSkipWords.left(1024);
     o["chapterKeepRules"] = settings.chapterKeepRules.left(8192);
+    o["workShuffle"] = settings.workShuffle;
+    o["workGrouped"] = settings.workGrouped;
+    o["workColorsEnabled"] = settings.workColorsEnabled;
+    o["workCurrentOwnColor"] = settings.workCurrentOwnColor;
+    o["workShowOrder"] = settings.workShowOrder;
+    o["workMarkPlayed"] = settings.workMarkPlayed;
+    o["workOrders"] = settings.workOrders;
+    o["foldedWorks"] = QJsonArray::fromStringList(settings.foldedWorks);
+    o["workColors"] = settings.workColors;
     o["seekPreviewEnabled"] = settings.seekPreviewEnabled;
     o["seekPreviewWidth"] = settings.seekPreviewWidth;
     o["seekPreviewDelayMs"] = settings.seekPreviewDelayMs;
