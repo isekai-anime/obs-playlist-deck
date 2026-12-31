@@ -32,6 +32,7 @@ class QFileSystemWatcher;
 class QFrame;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QLockFile;
 class QPushButton;
 class QSlider;
@@ -212,6 +213,11 @@ private:
     bool syncIndependentFloatingWindow();
     bool floatingDeckMinimized() const;
     void rebuildList();
+    void showWorkMenu(const QPoint& globalPos);
+    void populateWorkMenu(QMenu& menu, int row);
+    void applyWorkChapterRules(int row);
+    void syncWorkOrder();
+
     void applyFilter();
     void moveSearch(int direction);
     void updateNowPlaying();
@@ -327,6 +333,7 @@ private:
     QFileSystemWatcher* watcher_ = nullptr;
 
     bool sortDescending_ = false;
+    bool groupedRowsApplied_ = false;
     bool snappingDock_ = false;
     QElapsedTimer snapTick_;
     bool snapResize_ = false;
