@@ -7,6 +7,7 @@
 #include "Playlist.hpp"
 #include "Shuffle.hpp"
 #include "Staging.hpp"
+#include "WorkGroups.hpp"
 
 namespace pld {
 
@@ -66,6 +67,22 @@ public:
     PlaybackEngine(Playlist& playlist, IMediaTransport& transport, std::mt19937& rng);
 
     void setMode(EndMode mode);
+    void setWorkShuffle(bool enabled);
+    bool workShuffle() const { return workShuffle_; }
+    bool workShuffleActive() const { return workShuffle_ && mode_ == EndMode::Shuffle; }
+    const WorkPlaybackPlan& workPlan();
+    void reshuffleWorks();
+    void restoreWorkOrder(std::vector<std::string> order);
+    void invalidateWorkLayout() { workDirty_ = true; }
+    bool queueNextWork(int index);
+    bool hasQueuedWork() const { return !queuedWork_.empty(); }
+    bool isQueuedWork(int row) const { return !queuedWork_.empty() && workPlan_.keyAt(row) == queuedWork_; }
+    PlaybackResult nextWork();
+    void setStopAfterWork(bool enabled) { stopAfterWork_ = enabled; }
+    bool stopAfterWork() const { return stopAfterWork_; }
+    bool played(const std::string& path) const { return completed_.count(path) != 0; }
+    void clearPlayed() { completed_.clear(); }
+
     EndMode mode() const { return mode_; }
 
     // Explicit requests.
@@ -139,6 +156,18 @@ private:
     std::mt19937& rng_;
     EndMode mode_ = EndMode::PlayNext;
     ShuffleQueue shuffle_;
+    WorkPlaybackPlan workPlan_;
+    bool workDirty_ = true;
+    bool workShuffle_ = false;
+    bool stopAfterWork_ = false;
+    bool markPlayed_ = false;
+    std::set<std::string> completed_;
+public:
+    void setMarkPlayed(bool enabled) { markPlayed_ = enabled; }
+private:
+    std::string queuedWork_;
+    int nextWorkIndex(bool skipCurrent) const;
+    int workCandidate();
     bool pendingStage_ = false;
     int pendingStageRow_ = -1;
     std::string queuedNextPath_;
