@@ -635,3 +635,69 @@ TEST_CASE("up next after removing the playing item names the item that followed 
     f.playlist.removeAt(1);
     CHECK(f.engine.upNextIndex() == 1);
 }
+
+TEST_CASE("work shuffle plays each whole work and associated extras in its original order") {
+    Fixture f(0);
+    for (const std::string title : {"Alpha PV", "Alpha - 01", "Alpha - 02", "Alpha CM", "Beta - 01", "Beta - 02", "Gamma - 01", "Gamma - 02"})
+        f.playlist.add({"/media/" + title + ".mkv", title, -1});
+    f.engine.playlistChanged();
+    f.engine.setWorkShuffle(true);
+    f.engine.setMode(EndMode::Shuffle);
+    REQUIRE(f.engine.play(0).outcome == PlaybackOutcome::Started);
+    f.engine.reshuffleWorks();
+    REQUIRE(f.engine.play(0).outcome == PlaybackOutcome::Started);
+    CHECK(f.engine.upNextIndex() == 1);
+    REQUIRE(f.engine.mediaEnded().index == 1);
+    REQUIRE(f.engine.mediaEnded().index == 2);
+    REQUIRE(f.engine.mediaEnded().index == 3);
+    const int after = f.engine.upNextIndex();
+    CHECK((after == 4 || after == 6));
+    REQUIRE(f.engine.mediaEnded().index == after);
+    REQUIRE(f.engine.mediaEnded().index == after + 1);
+    const int other = f.engine.upNextIndex();
+    CHECK(other == (after == 4 ? 6 : 4));
+    REQUIRE(f.engine.mediaEnded().index == other);
+    REQUIRE(f.engine.mediaEnded().index == other + 1);
+}
+
+TEST_CASE("work next reservation, end stop, completion and appended episode do not change cursor") {
+    Fixture f(0);
+    for (const std::string title : {"Alpha - 01", "Alpha - 02", "Alpha PV", "Beta - 01", "Gamma - 01"})
+        f.playlist.add({"/media/" + title + ".mkv", title, -1});
+    f.engine.playlistChanged();
+    f.engine.setMarkPlayed(true);
+    REQUIRE(f.engine.play(0).index == 0);
+    REQUIRE(f.engine.queueNextWork(4));
+    CHECK(f.engine.mediaEnded().index == 1);
+    CHECK(f.engine.played("/media/Alpha - 01.mkv"));
+    CHECK(f.engine.mediaEnded().index == 2);
+    CHECK(f.engine.upNextIndex() == 4);
+    CHECK(f.engine.mediaEnded().index == 4);
+    CHECK_FALSE(f.engine.hasQueuedWork());
+    REQUIRE(f.engine.play(0).index == 0);
+    f.engine.setStopAfterWork(true);
+    CHECK(f.engine.mediaEnded().index == 1);
+    CHECK(f.engine.mediaEnded().index == 2);
+    CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Stopped);
+    CHECK_FALSE(f.engine.stopAfterWork());
+    CHECK(f.engine.mediaEnded().outcome == PlaybackOutcome::Nothing);
+    f.engine.setWorkShuffle(true);
+    f.engine.setMode(EndMode::Shuffle);
+    REQUIRE(f.engine.play(0).index == 0);
+    f.playlist.add({"/media/Alpha - 03.mkv", "Alpha - 03", -1});
+    f.engine.playlistChanged();
+    CHECK(f.playlist.currentIndex() == 0);
+    auto order = f.engine.workPlan().orderedRows();
+    CHECK(std::find(order.begin(), order.end(), 5) != order.end());
+    CHECK(f.engine.nextWork().outcome == PlaybackOutcome::Started);
+    CHECK(f.playlist.currentIndex() != 0);
+}
+TEST_CASE("bulk chapter ordinal rules preserve requested episodes and last known OP") {
+    CHECK(ordinalKeepMask(2, 12, true, true, true, true, 11) == 1);
+    CHECK(ordinalKeepMask(6, 12, true, true, true, true, 11) == 1);
+    CHECK(ordinalKeepMask(11, 12, true, true, true, true, 11) == 1);
+    CHECK(ordinalKeepMask(12, 12, true, true, true, true, 11) == 2);
+    CHECK(ordinalKeepMask(12, 12, true, true, true, true, 12) == 3);
+    CHECK(ordinalKeepMask(3, 12, true, true, true, true, 11) == 0);
+    CHECK(ordinalKeepMask(12, 12, false, false, true, false, 0) == 0);
+}
