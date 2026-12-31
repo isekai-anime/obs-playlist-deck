@@ -25,6 +25,10 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QColor>
+#include <QColorDialog>
+#include <QPlainTextEdit>
+#include <QProgressDialog>
+#include <QSet>
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QLockFile>
@@ -874,10 +878,17 @@ public:
                             : (pal.color(QPalette::Base).lightness() < 128
                                 ? QColor(Qt::white) : pal.color(QPalette::Text));
         if (current) ink = playbackInk();
+        QColor workInk = index.data(PlaylistModel::WorkInkRole).value<QColor>();
+        if (workInk.isValid() && (!current || index.data(PlaylistModel::OwnColorRole).toBool())) {
+            // Preserve contrast on both host themes; the hue is stable.
+            workInk = QColor::fromHsl(workInk.hslHue() < 0 ? 0 : workInk.hslHue(),
+                qMax(110, workInk.hslSaturation()), hostLight ? 86 : 185);
+            ink = workInk;
+        }
         if (missing) ink = pld::style::warning(pal);
         // Use the same live OBS palette as the floating title bar. The
         // delegate option palette can differ from the host theme.
-        const bool lightNormal = !selected && !current && !missing &&
+        const bool lightNormal = !selected && !current && !missing && !workInk.isValid() &&
             hostLight;
 
         const QRect rowRect = opt.rect.adjusted(2, 0, -2, 0);
@@ -2032,6 +2043,10 @@ void PlaylistDock::buildUi() {
     auto* loopBtn = modeButton(pld::EndMode::Loop, "OnEnd.Loop", "OnEndTip.Loop", QStringLiteral("<path d=\"M3 10 A9 9 0 0 1 19 6 L22 10 M22 3 V10 H15 M21 14 A9 9 0 0 1 5 18 L2 14 M2 21 V14 H9\"/>"));
     auto* shuffleBtn = modeButton(pld::EndMode::Shuffle, "OnEnd.Shuffle", "OnEndTip.Shuffle", QStringLiteral("<path d=\"M2 6 H5 C10 6 14 18 19 18 H22 M18 14 L22 18 L18 22 M2 18 H5 C10 18 14 6 19 6 H22 M18 2 L22 6 L18 10\"/>"));
     auto* repeatBtn = modeButton(pld::EndMode::RepeatOne, "OnEnd.RepeatOne", "OnEndTip.RepeatOne", QStringLiteral("<path d=\"M4 10 V5 H20 L16 1 M20 5 L16 9 M20 14 V19 H4 L8 15 M4 19 L8 23 M11 10 L13 8 V15\"/>"));
+    shuffleBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(shuffleBtn, &QWidget::customContextMenuRequested, this, [this, shuffleBtn](const QPoint& p) {
+        showWorkMenu(shuffleBtn->mapToGlobal(p));
+    });
     cardCol->addLayout(trRow);
 
     // ---- Filter -----------------------------------------------------------
@@ -2326,6 +2341,7 @@ void PlaylistDock::buildUi() {
             &PlaylistDock::onPlaylistSelected);
     connect(endCombo_, &QComboBox::currentIndexChanged, this, [this](int) {
         engine_.setMode(pld::endModeFromInt(endCombo_->currentData().toInt()));
+        if (settings_.workShowOrder || engine_.workShuffleActive()) rebuildList();
         retintIcons();
         saveSettings();
         updateNowPlaying();
@@ -2369,6 +2385,36 @@ void PlaylistDock::rebuildList() {
     QVector<PlaylistRow> rows;
     rows.reserve(playlist_.size());
     QHash<QString, bool> liveCache;
+    const bool workView = settings_.workGrouped || settings_.workColorsEnabled ||
+                          settings_.workShowOrder || settings_.workMarkPlayed || engine_.workShuffleActive() || engine_.hasQueuedWork();
+    const auto* plan = workView ? &engine_.workPlan() : nullptr;
+    QHash<int, int> plannedPositions;
+    if (plan && settings_.workShowOrder && engine_.workShuffleActive()) {
+        const auto ordered = plan->orderedRows();
+        for (int n = 0; n < static_cast<int>(ordered.size()); ++n) plannedPositions.insert(ordered[n], n + 1);
+    }
+    QHash<int, QString> groupLabels;
+    QSet<int> hidden;
+    if (plan && settings_.workGrouped) {
+        for (const auto& group : plan->groups) {
+            if (group.first.rfind("work:", 0) != 0 || group.second.empty()) continue;
+            const QString key = QString::fromStdString(group.first.substr(5));
+            const bool folded = settings_.foldedWorks.contains(key);
+            const bool playing = plan->keyAt(playlist_.currentIndex()) == group.first;
+            int header = group.second.front(), episodes = 0, playingEpisode = 0;
+            for (int row : group.second) {
+                if (plan->rows[row].kind == pld::WorkRowKind::Episode) ++episodes;
+                if (row == playlist_.currentIndex() && plan->rows[row].kind == pld::WorkRowKind::Episode) playingEpisode = episodes;
+            }
+            if (folded && playing) header = playlist_.currentIndex();
+            QString count = playing && playingEpisode > 0
+                ? QStringLiteral("%1/%2").arg(playingEpisode).arg(episodes)
+                : T("Work.Episodes").arg(episodes);
+            if (playing && playingEpisode == 0) count += QStringLiteral(" PV/CM");
+            groupLabels.insert(header, QStringLiteral("%1 %2  [%3]").arg(folded ? QStringLiteral("▸") : QStringLiteral("▾"), key, count));
+            if (folded) for (int row : group.second) if (row != header) hidden.insert(row);
+        }
+    }
     for (int i = 0; i < playlist_.size(); ++i) {
         const auto& pi = playlist_.items()[i];
         PlaylistRow row;
@@ -2383,22 +2429,42 @@ void PlaylistDock::rebuildList() {
         if (row.missing) row.title += QStringLiteral("  \u26A0 ") + T("FileNotFound");
         row.duration = listDuration(pi.durationMs);
         row.current = (i == playlist_.currentIndex());
+        QString display = row.title;
+        if (groupLabels.contains(i)) display = groupLabels.value(i) + QStringLiteral("  ") + display;
+        if (plannedPositions.contains(i)) display = QStringLiteral("[%1] ").arg(plannedPositions.value(i)) + display;
+        if (engine_.isQueuedWork(i) && plan && i == plan->groups.at(plan->keyAt(i)).front())
+            display = T("Work.NextLabel") + QStringLiteral(" ") + display;
+        if (settings_.workMarkPlayed && engine_.played(pi.path)) display = QStringLiteral("✓ ") + display;
+        if (settings_.workColorsEnabled && plan && !plan->rows[i].key.empty()) {
+            const QString key = QString::fromStdString(plan->rows[i].key);
+            QColor color(settings_.workColors.value(key).toString());
+            if (!color.isValid()) color = QColor::fromHsl(static_cast<int>(qHash(key, 0) % 360), 160, 120);
+            row.workInk = color;
+            row.ownColorWhenCurrent = settings_.workCurrentOwnColor;
+            if (row.current) display = QStringLiteral("▶ ") + display;
+        }
+        if (display != row.title) row.displayTitle = display;
         rows.append(row);
     }
     existsCache_.swap(liveCache);
     model_->setRows(std::move(rows));
+    const bool searching = filterEdit_ && !filterEdit_->text().trimmed().isEmpty();
+    if (settings_.workGrouped || groupedRowsApplied_)
+        for (int row = 0; row < playlist_.size(); ++row) list_->setRowHidden(row, !searching && hidden.contains(row));
+    groupedRowsApplied_ = settings_.workGrouped;
 
-    if (currentRow >= 0 && currentRow < playlist_.size())
+    if (currentRow >= 0 && currentRow < playlist_.size() && !list_->isRowHidden(currentRow))
         list_->setCurrentIndex(model_->index(currentRow));
     if (auto* selection = list_->selectionModel()) {
         for (int row : selected) {
-            if (row < 0 || row >= playlist_.size()) continue;
+            if (row < 0 || row >= playlist_.size() || list_->isRowHidden(row)) continue;
             selection->select(model_->index(row), QItemSelectionModel::Select);
         }
     }
 
     applyFilter();
     updateTotals();
+    syncWorkOrder();
     if (undoBtn_) undoBtn_->setEnabled(history_.canUndo());
     saveLibrarySoon();
     snapshotStatus();
@@ -2447,6 +2513,7 @@ void PlaylistDock::moveSearch(int direction) {
 
 void PlaylistDock::onFilterChanged(const QString&) {
     searchRow_ = -1;
+    if (settings_.workGrouped) rebuildList();
     applyFilter();
     if (searchRow_ >= 0)
         list_->scrollTo(model_->index(searchRow_), QAbstractItemView::PositionAtCenter);
@@ -3035,7 +3102,8 @@ void PlaylistDock::onScanResults(const QList<ScanResult>& results) {
     if (model_ && model_->rowCount() == playlist_.size()) {
         for (int i = 0; i < playlist_.size(); ++i) {
             const auto& pi = playlist_.items()[i];
-            PlaylistRow row;
+            PlaylistRow row = model_->rowAt(i);
+            const QString oldTitle = row.title;
             row.path = QString::fromStdString(pi.path);
             const auto cached = existsCache_.constFind(row.path);
             row.missing = (cached != existsCache_.constEnd()) && !cached.value();
@@ -3043,6 +3111,8 @@ void PlaylistDock::onScanResults(const QList<ScanResult>& results) {
             if (row.missing) row.title += QStringLiteral("  \u26A0 ") + T("FileNotFound");
             row.duration = listDuration(pi.durationMs);
             row.current = (i == playlist_.currentIndex());
+            if (!row.displayTitle.isEmpty() && row.displayTitle.endsWith(oldTitle))
+                row.displayTitle.replace(row.displayTitle.size() - oldTitle.size(), oldTitle.size(), row.title);
             const PlaylistRow& shown = model_->rowAt(i);
             if (row.title != shown.title || row.duration != shown.duration ||
                 row.missing != shown.missing)
@@ -3305,6 +3375,7 @@ void PlaylistDock::onItemRenamed(int index, const QString& title) {
     recordUndo(T("Edit.Rename"));
     if (playlist_.setTitle(index, title.toStdString()))
         setStatus(T("Status.Renamed").arg(title), StatusKind::Info);
+    engine_.invalidateWorkLayout();
     rebuildList();
     updateNowPlaying();
     emitPlaylistChanged("renamed");
@@ -3392,6 +3463,197 @@ void PlaylistDock::pastePlaylistItems(int destination) {
     startScan(scan);
 }
 
+void PlaylistDock::syncWorkOrder() {
+    if (!engine_.workShuffleActive()) return;
+    QStringList order;
+    for (const auto& key : engine_.workPlan().order) order.append(QString::fromStdString(key));
+    const QString name = QString::fromStdString(library_.active().name);
+    const QJsonArray saved = QJsonArray::fromStringList(order);
+    if (saved != settings_.workOrders.value(name).toArray()) {
+        settings_.workOrders.insert(name, saved);
+        saveSettings();
+    }
+}
+
+void PlaylistDock::showWorkMenu(const QPoint& pos) {
+    QMenu menu(this);
+    const int row = list_ ? list_->currentIndex().row() : -1;
+    populateWorkMenu(menu, row);
+    menu.exec(pos);
+}
+
+void PlaylistDock::populateWorkMenu(QMenu& menu, int row) {
+    const auto toggle = [this, &menu](const QString& title, bool* field, const std::function<void()>& action = {}) {
+        auto* item = menu.addAction(title);
+        item->setCheckable(true);
+        item->setChecked(*field);
+        connect(item, &QAction::toggled, this, [this, field, action](bool checked) {
+            *field = checked;
+            if (action) action();
+            rebuildList();
+            updateNowPlaying();
+            saveSettings();
+            snapshotStatus();
+        });
+    };
+    toggle(T("Work.Shuffle"), &settings_.workShuffle, [this] { engine_.setWorkShuffle(settings_.workShuffle); });
+    toggle(T("Work.ShowOrder"), &settings_.workShowOrder);
+    auto* reshuffle = menu.addAction(T("Work.Reshuffle"));
+    reshuffle->setEnabled(engine_.workShuffleActive());
+    connect(reshuffle, &QAction::triggered, this, [this] { engine_.reshuffleWorks(); rebuildList(); updateNowPlaying(); snapshotStatus(); });
+    auto* schedule = menu.addAction(T("Work.Schedule"));
+    schedule->setEnabled(engine_.workShuffleActive());
+    connect(schedule, &QAction::triggered, this, [this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle(T("Work.Schedule"));
+        auto* box = new QVBoxLayout(&dialog);
+        auto* list = new QPlainTextEdit(&dialog);
+        list->setReadOnly(true);
+        QStringList lines;
+        const auto order = engine_.workPlan().orderedRows();
+        for (int n = 0; n < static_cast<int>(order.size()); ++n) {
+            const int i = order[n];
+            lines << QStringLiteral("%1. %2%3").arg(n + 1).arg(i == playlist_.currentIndex() ? QStringLiteral("▶ ") : QString(), QString::fromStdString(playlist_.items()[i].title));
+        }
+        list->setPlainText(lines.join(QLatin1Char('
+')));
+        box->addWidget(list);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        box->addWidget(buttons);
+        dialog.resize(500, 420);
+        dialog.exec();
+    });
+    menu.addSeparator();
+    toggle(T("Work.Grouped"), &settings_.workGrouped);
+    toggle(T("Work.Colors"), &settings_.workColorsEnabled);
+    toggle(T("Work.OwnColor"), &settings_.workCurrentOwnColor);
+    toggle(T("Work.MarkPlayed"), &settings_.workMarkPlayed, [this] { engine_.setMarkPlayed(settings_.workMarkPlayed); });
+    connect(menu.addAction(T("Work.ClearPlayed")), &QAction::triggered, this, [this] { engine_.clearPlayed(); rebuildList(); });
+    const auto& plan = engine_.workPlan();
+    const QString key = row >= 0 && row < static_cast<int>(plan.rows.size())
+        ? QString::fromStdString(plan.rows[row].key) : QString();
+    if (!key.isEmpty()) {
+        auto* fold = menu.addAction((settings_.foldedWorks.contains(key) ? T("Work.Expand") : T("Work.Collapse")));
+        connect(fold, &QAction::triggered, this, [this, key] {
+            settings_.workGrouped = true;
+            if (settings_.foldedWorks.contains(key)) settings_.foldedWorks.removeAll(key);
+            else settings_.foldedWorks.append(key);
+            rebuildList();
+            saveSettings();
+        });
+        connect(menu.addAction(T("Work.Color")), &QAction::triggered, this, [this, key] {
+            QColor old(settings_.workColors.value(key).toString());
+            if (!old.isValid()) old = QColor::fromHsl(static_cast<int>(qHash(key, 0) % 360), 160, 120);
+            const QColor chosen = QColorDialog::getColor(old, this, T("Work.Color"));
+            if (!chosen.isValid()) return;
+            settings_.workColors.insert(key, chosen.name());
+            settings_.workColorsEnabled = true;
+            rebuildList();
+            saveSettings();
+        });
+        connect(menu.addAction(T("Work.QueueNext")), &QAction::triggered, this, [this, row] {
+            if (engine_.queueNextWork(row)) { rebuildList(); updateNowPlaying(); snapshotStatus(); }
+        });
+        connect(menu.addAction(T("Work.ChapterRules")), &QAction::triggered, this, [this, row] { applyWorkChapterRules(row); });
+    }
+    menu.addSeparator();
+    connect(menu.addAction(T("Work.Skip")), &QAction::triggered, this, [this] { recordPlayback(); applyPlayback(engine_.nextWork()); });
+    auto* stop = menu.addAction(T("Work.StopAfter"));
+    stop->setCheckable(true);
+    stop->setChecked(engine_.stopAfterWork());
+    connect(stop, &QAction::toggled, this, [this](bool value) { engine_.setStopAfterWork(value); });
+}
+
+void PlaylistDock::applyWorkChapterRules(int row) {
+    if (!seekPreview_ || row < 0 || row >= playlist_.size()) return;
+    const auto& plan = engine_.workPlan();
+    auto selected = selectedRows();
+    if (std::find(selected.begin(), selected.end(), row) == selected.end()) selected = {row};
+    std::set<std::string> keys;
+    QList<QStringList> groups;
+    for (const int i : selected) {
+        if (i < 0 || i >= playlist_.size() || plan.rows[i].key.empty()) continue;
+        const auto key = plan.keyAt(i);
+        if (!keys.insert(key).second) continue;
+        QStringList episodes;
+        for (int member : plan.groups.at(key))
+            if (plan.rows[member].kind == pld::WorkRowKind::Episode)
+                episodes.append(QString::fromStdString(playlist_.items()[member].path));
+        if (!episodes.isEmpty()) groups.append(episodes);
+    }
+    if (groups.isEmpty() || groups.size() > 128) { setStatus(T("Work.RuleFailed"), StatusKind::Error); return; }
+    QDialog dialog(this);
+    dialog.setWindowTitle(T("Work.ChapterRules"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* label = new QLabel(T("Work.RuleInfo").arg(groups.size()), &dialog);
+    label->setWordWrap(true);
+    layout->addWidget(label);
+    auto* second = new QCheckBox(T("Work.RuleSecond"), &dialog);
+    auto* middle = new QCheckBox(T("Work.RuleMiddle"), &dialog);
+    auto* finalOp = new QCheckBox(T("Work.RuleFinalOP"), &dialog);
+    auto* finalEd = new QCheckBox(T("Work.RuleFinalED"), &dialog);
+    second->setChecked(true); middle->setChecked(true); finalOp->setChecked(true);
+    for (auto* check : {second, middle, finalOp, finalEd}) layout->addWidget(check);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const bool keepSecond = second->isChecked(), keepMiddle = middle->isChecked(),
+        keepFinal = finalOp->isChecked(), keepEd = finalEd->isChecked();
+    if (!keepSecond && !keepMiddle && !keepFinal && !keepEd) return;
+    const auto apply = [this, groups, keepSecond, keepMiddle, keepFinal, keepEd](bool success, const QList<int>& finalEpisodes) {
+        if (!success || (keepFinal && finalEpisodes.size() != groups.size())) {
+            setStatus(T("Work.RuleFailed"), StatusKind::Error);
+            return;
+        }
+        QStringList rules = settings_.chapterKeepRules.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        const int initial = rules.size();
+        for (int g = 0; g < groups.size(); ++g) {
+            const auto& paths = groups[g];
+            for (int episode = 1; episode <= paths.size(); ++episode) {
+                const unsigned mask = pld::ordinalKeepMask(episode, static_cast<int>(paths.size()),
+                    keepSecond, keepMiddle, keepFinal, keepEd, keepFinal ? finalEpisodes[g] : 0);
+                if (!mask) continue;
+                QString path = QDir::cleanPath(paths[episode - 1]);
+                if (path.contains(QLatin1Char(';')) || path.contains(QLatin1Char('|'))) {
+                    setStatus(T("Work.RuleFailed"), StatusKind::Error); return;
+                }
+                QString rule = path + QLatin1Char('|') +
+                    (mask == 3 ? QStringLiteral("OP,ED") : mask == 1 ? QStringLiteral("OP") : QStringLiteral("ED"));
+                if (!rules.contains(rule, Qt::CaseInsensitive)) rules.append(rule);
+            }
+        }
+        const QString merged = rules.join(QLatin1Char(';'));
+        if (rules.size() > 128 || merged.size() > 8192) {
+            setStatus(T("Work.RuleFailed"), StatusKind::Error); return;
+        }
+        settings_.chapterKeepRules = merged;
+        seekPreview_->setChapterKeepRules(merged);
+        saveSettings();
+        setStatus(T("Work.RuleApplied").arg(rules.size() - initial), StatusKind::Success);
+    };
+    if (!keepFinal) { apply(true, {}); return; }
+    auto* progress = new QProgressDialog(T("Work.RuleProbing"), T("Work.Cancel"), 0, 0, this);
+    progress->setWindowModality(Qt::NonModal);
+    progress->setAutoClose(false);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+    QPointer<QProgressDialog> guard(progress);
+    QPointer<SeekPreview> preview(seekPreview_);
+    connect(progress, &QProgressDialog::canceled, this, [preview] { if (preview) preview->cancelLastOpenings(); });
+    connect(seekPreview_, &QObject::destroyed, progress, &QProgressDialog::close);
+    if (!seekPreview_->inspectLastOpenings(groups, [apply, guard](bool ok, const QList<int>& episodes) {
+        if (guard) guard->deleteLater();
+        apply(ok, episodes);
+    })) {
+        progress->deleteLater();
+        setStatus(T("Work.RuleFailed"), StatusKind::Error);
+        return;
+    }
+    progress->show();
+}
+
 void PlaylistDock::onContextMenu(const QPoint& pos) {
     if (!list_ || !model_) return;
     QMenu menu(this);
@@ -3410,6 +3672,8 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
     if (idx >= 0)
         add(":/icons/play.svg", T("Menu.Play"), &PlaylistDock::onPlaySelected);
     menu.addSeparator();
+    auto* workMenu = menu.addMenu(T("Work.Menu"));
+    populateWorkMenu(*workMenu, idx);
     section = menu.addMenu(T("Menu.PlaylistManagement"));
     add(":/icons/folder-open.svg", T("Menu.OpenPlaylist"), &PlaylistDock::onOpenPlaylist);
     add(":/icons/save.svg", T("Menu.SavePlaylist"), &PlaylistDock::onSavePlaylist);
@@ -3439,6 +3703,7 @@ void PlaylistDock::onContextMenu(const QPoint& pos) {
             if (idx < 0 || idx >= playlist_.size()) return;
             recordUndo(T("Edit.Rename"));
             playlist_.setTitle(idx, mediapath::fileStem(playlist_.items()[idx].path));
+            engine_.invalidateWorkLayout();
             rebuildList();
             emitPlaylistChanged("renamed");
         });
@@ -3951,6 +4216,11 @@ void PlaylistDock::activateLibraryEntry(int index) {
     engine_.cancelQueuedNext();
     stagePauseWanted_ = false;
     playlist_.setItems(entry.items);
+    std::vector<std::string> savedOrder;
+    for (const auto& value : settings_.workOrders.value(QString::fromStdString(entry.name)).toArray())
+        if (value.isString()) savedOrder.push_back(value.toString().toStdString());
+    engine_.restoreWorkOrder(std::move(savedOrder));
+    engine_.setStopAfterWork(false);
     engine_.playlistChanged();
     history_.clear(); // undo does not reach across playlists
     existsCache_.clear();
@@ -4024,7 +4294,14 @@ void PlaylistDock::onPlaylistMenu() {
             this, T("Dlg.PlaylistRename"), T("Dlg.PlaylistName"), QLineEdit::Normal,
             QString::fromStdString(library_.active().name), &ok);
         if (!ok || name.trimmed().isEmpty()) return;
+        const QString oldName = QString::fromStdString(library_.active().name);
         library_.rename(library_.activeIndex(), name.trimmed().toStdString());
+        const QString newName = QString::fromStdString(library_.active().name);
+        if (oldName != newName && settings_.workOrders.contains(oldName)) {
+            const auto order = settings_.workOrders.take(oldName);
+            settings_.workOrders.insert(newName, order);
+            saveSettings();
+        }
         updatePlaylistCombo();
         saveLibraryNow();
         snapshotStatus(); // GetStatus reports the playlist's name
@@ -4204,6 +4481,7 @@ void PlaylistDock::wsSetMode(int mode) {
         // engine is the one that decides — the widget only reflects it.
         if (idx >= 0) endCombo_->setCurrentIndex(idx);
     }
+    if (settings_.workShowOrder || engine_.workShuffleActive()) rebuildList();
     saveSettings();
     updateNowPlaying();
     snapshotStatus();
@@ -4804,7 +5082,10 @@ void PlaylistDock::saveSettings() const {
 
 void PlaylistDock::loadSettings() {
     settings_ = store_.loadSettings();
+    engine_.setMarkPlayed(settings_.workMarkPlayed);
     engine_.setMode(settings_.mode);
+    engine_.setWorkShuffle(settings_.workShuffle);
+
 }
 
 void PlaylistDock::applyLocale() {
