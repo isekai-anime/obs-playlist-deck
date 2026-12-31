@@ -345,19 +345,40 @@ bool MediaSourceController::supportsSceneResume() const {
     return compatible;
 }
 
+namespace {
+// A source is on air only through a fully visible path from Program.
+// A hidden item (including a hidden group or nested scene) is not on air.
+bool sceneHasVisibleSource(obs_scene_t* scene, obs_source_t* target) {
+    if (!scene || !target) return false;
+    struct Search {
+        obs_source_t* target;
+        bool found;
+    } search{target, false};
+    obs_scene_enum_items(scene, [](obs_scene_t*, obs_sceneitem_t* item, void* opaque) -> bool {
+        auto& state = *static_cast<Search*>(opaque);
+        if (!obs_sceneitem_visible(item)) return true;
+        obs_source_t* child = obs_sceneitem_get_source(item);
+        if (child == state.target) {
+            state.found = true;
+            return false;
+        }
+        obs_scene_t* nested = obs_sceneitem_is_group(item)
+            ? obs_sceneitem_group_get_scene(item)
+            : obs_scene_from_source(child);
+        state.found = sceneHasVisibleSource(nested, state.target);
+        return !state.found;
+    }, &search);
+    return search.found;
+}
+} // namespace
+
 bool MediaSourceController::isInProgram() const {
     if (!source_) return false;
-    // obs_frontend_get_current_scene() is the scene on air, in studio mode as
-    // well as out of it, which is exactly the question being asked.
+    // The current frontend scene is Program, including in studio mode.
     obs_source_t* program = obs_frontend_get_current_scene();
     if (!program) return false;
-    bool found = (program == source_);
-    if (!found) {
-        obs_scene_t* scene = obs_scene_from_source(program);
-        // Recursive: the source may sit inside a group rather than at the top
-        // level of the scene.
-        if (scene) found = obs_scene_find_source_recursive(scene, boundName_.c_str()) != nullptr;
-    }
+    const bool found = program == source_ ||
+        sceneHasVisibleSource(obs_scene_from_source(program), source_);
     obs_source_release(program);
     return found;
 }
