@@ -63,8 +63,13 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
     const PlaylistRow& row = rows_[index.row()];
     switch (role) {
     case Qt::DisplayRole:
+        return row.displayTitle.isEmpty() ? row.title : row.displayTitle;
     case Qt::EditRole:
         return row.title;
+    case WorkInkRole:
+        return row.workInk;
+    case OwnColorRole:
+        return row.ownColorWhenCurrent;
     case Qt::ToolTipRole:
         return QFileInfo(row.path).fileName();
     case ModelIndexRole:
