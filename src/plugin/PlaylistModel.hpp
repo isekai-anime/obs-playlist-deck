@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QAbstractListModel>
+#include <QColor>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -14,6 +15,10 @@ struct PlaylistRow {
     QString duration; // formatted, empty when unknown
     bool missing = false;
     bool current = false;
+    QString displayTitle;
+    QColor workInk;
+    bool ownColorWhenCurrent = false;
+
 };
 
 // The list's model.
@@ -35,6 +40,8 @@ public:
         MissingRole,
         CurrentRole,
         PathRole,
+        WorkInkRole,
+        OwnColorRole,
     };
 
     explicit PlaylistModel(QObject* parent = nullptr);
