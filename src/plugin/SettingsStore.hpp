@@ -45,6 +45,16 @@ struct DeckSettings {
     bool chapterPartialMatch = false;
     QString chapterSkipWords = QStringLiteral("gomi,料理人,なぎら,op,ed,ending,intro");
     QString chapterKeepRules;
+    bool workShuffle = false;
+    bool workGrouped = false;
+    bool workColorsEnabled = false;
+    bool workCurrentOwnColor = true;
+    bool workShowOrder = false;
+    bool workMarkPlayed = false;
+    QJsonObject workOrders;
+    QStringList foldedWorks;
+    QJsonObject workColors;
+
     bool seekPreviewEnabled = false;
     int seekPreviewWidth = 320;
     int seekPreviewDelayMs = 300;
