@@ -25,9 +25,66 @@ void PlaybackEngine::setMode(EndMode mode) {
     cancelQueuedNext();
     // The bag belongs to the mode that drew it.
     shuffle_.invalidate();
+    queuedWork_.clear();
+    if (workShuffleActive()) { workPlan(); workPlan_.beginAt(playlist_.currentIndex(), rng_); }
 }
 
+const WorkPlaybackPlan& PlaybackEngine::workPlan() {
+    if (workDirty_) {
+        workPlan_.rebuild(playlist_.items());
+        workDirty_ = false;
+    }
+    return workPlan_;
+}
+void PlaybackEngine::setWorkShuffle(bool enabled) {
+    if (workShuffle_ == enabled) return;
+    workShuffle_ = enabled;
+    shuffle_.invalidate();
+    if (workShuffleActive()) { workPlan(); workPlan_.beginAt(playlist_.currentIndex(), rng_); }
+}
+void PlaybackEngine::restoreWorkOrder(std::vector<std::string> order) {
+    workPlan_.order = std::move(order);
+    queuedWork_.clear();
+    workDirty_ = true;
+}
+void PlaybackEngine::reshuffleWorks() {
+    workPlan();
+    workPlan_.shuffleFrom(playlist_.currentIndex(), rng_);
+}
+bool PlaybackEngine::queueNextWork(int index) {
+    workPlan();
+    if (workPlan_.same(playlist_.currentIndex(), index) || workPlan_.keyAt(index).empty()) return false;
+    if (workShuffleActive() && !workPlan_.reserve(playlist_.currentIndex(), index)) return false;
+    queuedWork_ = workPlan_.keyAt(index);
+    return true;
+}
+int PlaybackEngine::nextWorkIndex(bool skipCurrent) const {
+    const int current = playlist_.currentIndex();
+    if (workShuffleActive()) return workPlan_.next(current, skipCurrent);
+    if (!queuedWork_.empty()) {
+        const auto it = workPlan_.groups.find(queuedWork_);
+        if (it != workPlan_.groups.end() && !it->second.empty()) return it->second.front();
+    }
+    for (int row = current + 1; row < playlist_.size(); ++row)
+        if (!workPlan_.same(current, row)) return row;
+    if (mode_ == EndMode::Loop && current >= 0)
+        for (int row = 0; row < current; ++row)
+            if (!workPlan_.same(current, row)) return row;
+    return -1;
+}
+PlaybackResult PlaybackEngine::nextWork() {
+    workPlan();
+    const int target = nextWorkIndex(true);
+    if (target < 0) return {};
+    queuedWork_.clear();
+    return play(target);
+}
+int PlaybackEngine::workCandidate() {
+    workPlan();
+    return workPlan_.next(playlist_.currentIndex());
+}
 int PlaybackEngine::drawShuffle() {
+    if (workShuffleActive()) return workCandidate();
     return shuffle_.next(playlist_.size(), playlist_.currentIndex(), rng_);
 }
 
@@ -74,7 +131,15 @@ PlaybackResult PlaybackEngine::startAt(int index) {
         handoverMs_ = previousHandover;
         return {PlaybackOutcome::Failed, index};
     }
+    const int old = playlist_.currentIndex();
+    if (workShuffleActive()) {
+        workPlan();
+        const auto& all = workPlan_.orderedRows();
+        if (all.size() > 1 && old == all.back() && index == all.front())
+            workPlan_.shuffleFrom(index, rng_);
+    }
     playlist_.setCurrent(index);
+    if (isQueuedWork(index)) queuedWork_.clear();
     manuallyStopped_ = false;
     return {PlaybackOutcome::Started, index};
 }
@@ -114,7 +179,13 @@ PlaybackResult PlaybackEngine::play(int index) {
     // An explicit play cancels a staged clip: the operator has just said what
     // they want on air, and it is not the one that was queued.
     cancelStage();
-    return startAt(index);
+    const bool initialWork = workShuffleActive() && playlist_.currentIndex() < 0;
+    const auto result = startAt(index);
+    if (initialWork && result.outcome == PlaybackOutcome::Started) {
+        workPlan();
+        workPlan_.beginAt(index, rng_);
+    }
+    return result;
 }
 
 PlaybackResult PlaybackEngine::next() {
@@ -127,6 +198,11 @@ PlaybackResult PlaybackEngine::next() {
 }
 
 PlaybackResult PlaybackEngine::prev() {
+    if (workShuffleActive()) {
+        workPlan();
+        const int previous = workPlan_.previous(playlist_.currentIndex());
+        return previous >= 0 ? play(previous) : PlaybackResult{};
+    }
     const auto decision = decideOnPrev(mode_, playlist_.size(), anchorBackward());
     if (decision.action != EndAction::Play) return {};
     return play(decision.index);
@@ -135,6 +211,8 @@ PlaybackResult PlaybackEngine::prev() {
 void PlaybackEngine::stop() {
     // Arm before calling the transport: it can emit a stop/end notification.
     manuallyStopped_ = true;
+    stopAfterWork_ = false;
+    queuedWork_.clear();
     awaitingStart_ = false;
     cancelQueuedNext();
     cancelStage();
@@ -175,9 +253,30 @@ PlaybackResult PlaybackEngine::mediaEnded() {
     const int candidate = (mode_ == EndMode::Shuffle) ? drawShuffle() : -1;
     const int queued = queuedNextIndex();
     cancelQueuedNext();
-    const auto decision = queued >= 0 && mode_ != EndMode::StopAtEnd
+    auto decision = queued >= 0 && mode_ != EndMode::StopAtEnd
         ? EndDecision{mode_ == EndMode::LoadNext ? EndAction::StageNext : EndAction::Play, queued}
         : decideOnEnd(mode_, playlist_.size(), playlist_.currentIndex(), candidate);
+    const int current = playlist_.currentIndex();
+    if (markPlayed_ && current >= 0) completed_.insert(playlist_.items()[current].path);
+    if (stopAfterWork_ || !queuedWork_.empty()) {
+        workPlan();
+        const auto group = workPlan_.groups.find(workPlan_.keyAt(current));
+        const bool finishedGroup = group != workPlan_.groups.end() && !group->second.empty() &&
+            group->second.back() == current && (mode_ == EndMode::Shuffle || mode_ == EndMode::Loop);
+        if (decision.index < 0 || !workPlan_.same(current, decision.index) || (stopAfterWork_ && finishedGroup)) {
+            if (stopAfterWork_) {
+                stopAfterWork_ = false;
+                queuedWork_.clear();
+                manuallyStopped_ = true;
+                return {PlaybackOutcome::Stopped, -1};
+            }
+            if (mode_ != EndMode::StopAtEnd) {
+                const int next = nextWorkIndex(true);
+                if (next >= 0) decision = {mode_ == EndMode::LoadNext ? EndAction::StageNext : EndAction::Play, next};
+            }
+            queuedWork_.clear();
+        }
+    }
 
     switch (decision.action) {
     case EndAction::Play:
@@ -237,16 +336,36 @@ int PlaybackEngine::upNextIndex() const {
     if (pendingStage_ && pendingStageRow_ >= 0 && pendingStageRow_ < playlist_.size())
         return pendingStageRow_;
     if (mode_ == EndMode::Shuffle) {
+        if (workShuffleActive() && !workDirty_) {
+            const int next = workPlan_.next(playlist_.currentIndex());
+            return stopAfterWork_ && !workPlan_.same(playlist_.currentIndex(), next) ? -1 : next;
+        }
         const int peeked = shuffle_.peek();
         return (peeked >= 0 && peeked < playlist_.size()) ? peeked : -1;
     }
     const auto decision = decideOnEnd(mode_, playlist_.size(), anchorForward(), -1);
+    if (stopAfterWork_ && !workDirty_ && (decision.index < 0 || !workPlan_.same(playlist_.currentIndex(), decision.index))) return -1;
+    if (!queuedWork_.empty() && !workDirty_ && mode_ != EndMode::StopAtEnd &&
+        (decision.index < 0 || !workPlan_.same(playlist_.currentIndex(), decision.index))) return nextWorkIndex(true);
     if (decision.action == EndAction::Play || decision.action == EndAction::StageNext)
         return (decision.index >= 0 && decision.index < playlist_.size()) ? decision.index : -1;
     return -1;
 }
 
 void PlaybackEngine::playlistChanged() {
+    workDirty_ = true;
+    if (workShuffleActive() || stopAfterWork_ || !queuedWork_.empty()) {
+        const bool hadOrder = !workPlan_.order.empty();
+        workPlan();
+        if (workShuffleActive() && !hadOrder) workPlan_.beginAt(playlist_.currentIndex(), rng_);
+        if (!queuedWork_.empty() && !workPlan_.groups.count(queuedWork_)) queuedWork_.clear();
+    }
+    // Completion marks follow files still present; no unbounded accumulation.
+    if (!completed_.empty()) {
+        std::set<std::string> existing;
+        for (const auto& item : playlist_.items()) if (completed_.count(item.path)) existing.insert(item.path);
+        completed_.swap(existing);
+    }
     if (queuedNextIndex() < 0) cancelQueuedNext();
     shuffle_.invalidate();
     if (!pendingStage_) return;
