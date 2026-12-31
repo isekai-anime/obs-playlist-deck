@@ -218,4 +218,103 @@ inline std::vector<int> shuffledSelectedWorks(const std::vector<WorkRow>& rows,
     return order;
 }
 
+// Ordered work groups used for playback, independent of the editable list.
+class WorkPlaybackPlan {
+public:
+    void rebuild(const std::vector<PlaylistItem>& items) {
+        rows = classifyWorkRows(items);
+        groups.clear();
+        keys.clear();
+        std::map<std::string, int> occurrences;
+        for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+            const auto key = rows[i].key.empty()
+                ? "file:" + items[i].path + ":" + std::to_string(occurrences[items[i].path]++)
+                : "work:" + rows[i].key;
+            keys.push_back(key);
+            groups[key].push_back(i);
+        }
+        auto old = order;
+        order.clear();
+        std::set<std::string> used;
+        for (const auto& key : old)
+            if (groups.count(key) && used.insert(key).second) order.push_back(key);
+        for (const auto& key : keys)
+            if (used.insert(key).second) order.push_back(key);
+        refreshPositions();
+    }
+    std::string keyAt(int row) const {
+        return row >= 0 && row < static_cast<int>(keys.size()) ? keys[row] : std::string{};
+    }
+    bool same(int a, int b) const { return !keyAt(a).empty() && keyAt(a) == keyAt(b); }
+    const std::vector<int>& orderedRows() const { return flat_; }
+    void refreshPositions() {
+        flat_.clear();
+        positions_.assign(keys.size(), -1);
+        for (const auto& key : order) {
+            const auto it = groups.find(key);
+            if (it == groups.end()) continue;
+            for (int row : it->second) {
+                positions_[row] = static_cast<int>(flat_.size());
+                flat_.push_back(row);
+            }
+        }
+    }
+    void shuffleFrom(int current, std::mt19937& rng, bool newCycle = false) {
+        auto it = std::find(order.begin(), order.end(), keyAt(current));
+        if (newCycle) {
+            std::shuffle(order.begin(), order.end(), rng);
+            if (order.size() > 1 && order.front() == keyAt(current)) std::swap(order.front(), order.back());
+        } else {
+            if (it != order.end()) std::shuffle(it + 1, order.end(), rng);
+            else std::shuffle(order.begin(), order.end(), rng);
+        }
+        refreshPositions();
+    }
+    void beginAt(int current, std::mt19937& rng) {
+        auto it = std::find(order.begin(), order.end(), keyAt(current));
+        if (it != order.end()) std::rotate(order.begin(), it, it + 1);
+        shuffleFrom(current, rng);
+    }
+    bool reserve(int current, int target) {
+        if (same(current, target) || keyAt(target).empty()) return false;
+        const auto targetKey = keyAt(target);
+        order.erase(std::remove(order.begin(), order.end(), targetKey), order.end());
+        auto i = std::find(order.begin(), order.end(), keyAt(current));
+        order.insert(i == order.end() ? order.begin() : i + 1, targetKey);
+        refreshPositions();
+        return true;
+    }
+    int next(int current, bool skipWork = false) const {
+        const auto& all = orderedRows();
+        if (all.empty()) return -1;
+        if (current < 0 || current >= static_cast<int>(positions_.size()) || positions_[current] < 0) return all.front();
+        auto pos = static_cast<size_t>(positions_[current]);
+        for (size_t n = 0; n < all.size(); ++n) {
+            pos = (pos + 1) % all.size();
+            if (!skipWork || !same(current, all[pos])) return all[pos];
+        }
+        return -1;
+    }
+    int previous(int current) const {
+        const auto& all = orderedRows();
+        if (all.empty()) return -1;
+        if (current < 0 || current >= static_cast<int>(positions_.size()) || positions_[current] <= 0) return all.back();
+        return all[positions_[current] - 1];
+    }
+    std::vector<WorkRow> rows;
+    std::vector<std::string> keys, order;
+    std::map<std::string, std::vector<int>> groups;
+private:
+    std::vector<int> flat_, positions_;
+};
+
+inline unsigned ordinalKeepMask(int episode, int total, bool second, bool middle,
+                                bool last, bool end, int finalOpEpisode) {
+    if (episode < 1 || total < 1 || episode > total) return 0;
+    unsigned mask = 0;
+    if ((second && episode == 2) || (middle && episode == (total + 1) / 2) ||
+        (last && episode == finalOpEpisode)) mask |= 1u;
+    if (end && episode == total) mask |= 2u;
+    return mask;
+}
 } // namespace pld
