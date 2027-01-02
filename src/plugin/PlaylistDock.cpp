@@ -1576,8 +1576,10 @@ bool PlaylistDock::eventFilter(QObject* watched, QEvent* event) {
             QStringList paths;
             if (drop->mimeData()->hasUrls() && (drop->possibleActions() & Qt::CopyAction)) {
                 for (const auto& url : drop->mimeData()->urls()) {
-                    if (url.isLocalFile() && mediapath::isMediaFile(url.toLocalFile().toStdString()))
-                        paths << url.toLocalFile();
+                    if (!url.isLocalFile()) continue;
+                    const QString path = url.toLocalFile();
+                    if (mediapath::isMediaFile(path.toStdString()) || QFileInfo(path).isDir())
+                        paths << path;
                 }
             }
             if (!paths.isEmpty()) {
@@ -3231,7 +3233,16 @@ void PlaylistDock::onFilesDropped(const QStringList& paths, int destination) {
     std::stable_sort(ordered.begin(), ordered.end(), [&collator](const QString& a, const QString& b) {
         return collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName()) < 0;
     });
-    addPaths(ordered, true, destination);
+    // Expand directories only on drop, not during drag enter/move. Keep each
+    // folder's naturally sorted contents together, including nested folders.
+    QStringList expanded;
+    for (const QString& path : ordered) {
+        if (QFileInfo(path).isDir())
+            expanded.append(mediaFilesIn(path, /*recursive=*/true));
+        else
+            expanded.append(path);
+    }
+    addPaths(expanded, true, destination);
 }
 
 void PlaylistDock::onRowsMoved(const QVector<int>& rows, int destination) {
