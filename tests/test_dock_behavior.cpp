@@ -1017,3 +1017,33 @@ TEST_CASE("Program membership follows visibility through groups and nested scene
     CHECK(program.find("sceneHasVisibleSource(obs_scene_from_source(program), source_)") != std::string::npos);
     CHECK(program.find("obs_scene_find_source_recursive") == std::string::npos);
 }
+
+// Folder drops use the same recursive natural-order scan as Add Folder.
+// Both list and append-only drop surfaces route to the same insertion path.
+TEST_CASE("external folder drops expand only at insertion and preserve folder batches") {
+    const auto dock = readSource("src/plugin/PlaylistDock.cpp");
+    const auto view = readSource("src/plugin/PlaylistView.cpp");
+    const auto filter = bodyOf(dock, "bool PlaylistDock::eventFilter");
+    const auto drop = bodyOf(dock, "void PlaylistDock::onFilesDropped");
+    const auto scan = bodyOf(dock, "QStringList mediaFilesIn");
+    const auto append = bodyOf(dock, "void PlaylistDock::addPaths");
+    REQUIRE_FALSE(filter.empty());
+    REQUIRE_FALSE(drop.empty());
+    REQUIRE_FALSE(scan.empty());
+    REQUIRE_FALSE(append.empty());
+    CHECK(filter.find("QFileInfo(path).isDir()") != std::string::npos);
+    CHECK(filter.find("onFilesDropped(paths, playlist_.size())") != std::string::npos);
+    CHECK(filter.find("mediaFilesIn(") == std::string::npos);
+    CHECK(view.find("emit filesDropped(paths, row)") != std::string::npos);
+    CHECK(drop.find("std::stable_sort(ordered.begin(), ordered.end()") != std::string::npos);
+    CHECK(drop.find("QFileInfo(path).isDir()") != std::string::npos);
+    CHECK(drop.find("expanded.append(mediaFilesIn(path, /*recursive=*/true))") != std::string::npos);
+    CHECK(drop.find("expanded.append(path)") != std::string::npos);
+    CHECK(drop.find("addPaths(expanded, true, destination)") != std::string::npos);
+    CHECK(scan.find("QDirIterator::Subdirectories") != std::string::npos);
+    CHECK(scan.find("QDirIterator::FollowSymlinks") == std::string::npos);
+    CHECK(scan.find("mediapath::isMediaFile") != std::string::npos);
+    CHECK(scan.find("mediapath::naturalLess") != std::string::npos);
+    CHECK(append.find("settings_.preventDuplicateAdds") != std::string::npos);
+    CHECK(append.find("recordUndo(") != std::string::npos);
+}
